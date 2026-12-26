@@ -83,16 +83,21 @@ object ClusterVideo {
         /** For a round map: share (0…100) of the inscribed square's margin kept free of panels. */
         val insetPercent: Int = 100,
         /** The same for the bottom edge alone, where the nav app puts its time/arrival panel. */
-        val insetBottomPercent: Int = 100
+        val insetBottomPercent: Int = 100,
+        val codecWidth: Int = WIDTH,
+        val codecHeight: Int = HEIGHT,
+        val nativeInsets: List<Int>? = null,
+        val hideNativeTurnCard: Boolean = false
     ) {
-        val marginWidth get() = WIDTH - contentWidth
-        val marginHeight get() = HEIGHT - contentHeight
+        val marginWidth get() = codecWidth - contentWidth
+        val marginHeight get() = codecHeight - contentHeight
 
         /**
          * Content insets in content pixels: none, or for a round map the square inscribed in the
          * circle, so the nav app draws its panels where the circle does not cut them.
          */
         val safeInsets: IntArray get() {
+            nativeInsets?.let { return it.toIntArray() }
             if (!round) return intArrayOf(0, 0, 0, 0)
             val side = (minOf(contentWidth, contentHeight) / Math.sqrt(2.0)).toInt()
             val h = (contentWidth - side) / 2 * insetPercent / 100
@@ -122,8 +127,16 @@ object ClusterVideo {
                 val density = if (c.columnCount > 4) c.getInt(4).coerceIn(80, 320) else DENSITY
                 val inset = if (c.columnCount > 5) c.getInt(5).coerceIn(0, 100) else 100
                 val insetBottom = if (c.columnCount > 6) c.getInt(6).coerceIn(0, 100) else inset
-                shapeFor(w, h).copy(round = round, density = density, insetPercent = inset,
-                    insetBottomPercent = insetBottom)
+                val widthColumn = c.getColumnIndex("codec_width")
+                val heightColumn = c.getColumnIndex("codec_height")
+                val highResolution = widthColumn >= 0 && heightColumn >= 0 &&
+                    c.getInt(widthColumn) == 1920 && c.getInt(heightColumn) == 1080
+                fun extra(name: String): Int = c.getColumnIndex(name).takeIf { it >= 0 }?.let { c.getInt(it) } ?: 0
+                val geometry = shapeFor(w, h, highResolution)
+                val native = if (extra("native_area") != 0) NativeClusterUi.insets(geometry.contentWidth, geometry.contentHeight,
+                    extra("native_left"), extra("native_top"), extra("native_right"), extra("native_bottom")) else null
+                geometry.copy(round = round, density = density, insetPercent = inset,
+                    insetBottomPercent = insetBottom, nativeInsets = native, hideNativeTurnCard = extra("native_hide_turn") != 0)
             }
         } catch (_: Exception) {
             null
@@ -131,14 +144,9 @@ object ClusterVideo {
     }
 
     /** Largest centred area of the frame with the window's aspect ratio; whole frame if unknown. */
-    fun shapeFor(windowWidth: Int, windowHeight: Int): Shape {
-        if (windowWidth <= 0 || windowHeight <= 0) return Shape(WIDTH, HEIGHT)
-        // Even sizes, so the margins split evenly between the two sides.
-        return if (windowWidth * HEIGHT < windowHeight * WIDTH) {
-            Shape((HEIGHT * windowWidth / windowHeight) and 1.inv(), HEIGHT)
-        } else {
-            Shape(WIDTH, (WIDTH * windowHeight / windowWidth) and 1.inv())
-        }
+    fun shapeFor(windowWidth: Int, windowHeight: Int, highResolution: Boolean = false): Shape {
+        val g = ClusterVideoGeometry.calculate(windowWidth, windowHeight, highResolution)
+        return Shape(g.contentWidth, g.contentHeight, codecWidth = g.frameWidth, codecHeight = g.frameHeight)
     }
 
     internal val companionSurface get() = surface
@@ -303,7 +311,8 @@ object ClusterVideo {
                 AppLog.i("ClusterVideo: output format $format")
             }
         }, handler)
-        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, WIDTH, HEIGHT)
+        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC,
+            announced?.codecWidth ?: WIDTH, announced?.codecHeight ?: HEIGHT)
         LowLatencyFormat.apply(format, c.name)
         c.configure(format, out, null, 0)
         codec = c
@@ -369,7 +378,12 @@ object ClusterVideo {
     }
 
     private fun dummySurface(): Surface {
-        val reader = dummyReader ?: ImageReader.newInstance(WIDTH, HEIGHT, ImageFormat.PRIVATE, 2).also { r ->
+        val width = announced?.codecWidth ?: WIDTH
+        val height = announced?.codecHeight ?: HEIGHT
+        if (dummyReader?.let { it.width != width || it.height != height } == true) {
+            dummyReader?.close(); dummyReader = null
+        }
+        val reader = dummyReader ?: ImageReader.newInstance(width, height, ImageFormat.PRIVATE, 2).also { r ->
             r.setOnImageAvailableListener({ it.acquireLatestImage()?.close() }, handler)
             dummyReader = r
         }

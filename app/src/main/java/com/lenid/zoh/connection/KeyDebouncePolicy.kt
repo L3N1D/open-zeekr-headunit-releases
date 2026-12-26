@@ -18,7 +18,7 @@ package com.lenid.zoh.connection
  * as wrong as pressing it twice: Android Auto reads a stray release as the end of a gesture it does
  * not have, and a press whose release goes missing leaves the key held down forever.
  *
- * Pure and unit-tested; `CommManager` holds the per-key state and does the sending.
+ * [ProjectionKeyDispatcher] owns the per-key state and sends the selected edges to the transport.
  */
 object KeyDebouncePolicy {
 

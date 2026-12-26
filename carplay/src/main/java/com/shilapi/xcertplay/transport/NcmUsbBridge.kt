@@ -227,13 +227,13 @@ class NcmUsbBridge internal constructor(
                     else -> if (!resynchronize("Invalid NTB16 short-packet pad")) return
                 }
             }
-            if (bufferedSize < NTH16_LENGTH) return
-            val blockLength = readU16(buffered, 8)
-            if (readU32(buffered, 0) != Ntb16Codec.NTH16_SIG) {
+            if (bufferedSize < Ntb16Codec.NTH_LENGTH) return
+            val blockLength = Ntb16Codec.blockLength(buffered, 0)
+            if (!Ntb16Codec.hasSignature(buffered, 0)) {
                 if (!resynchronize("NCM read buffer does not begin with an NTB16 header")) return
                 continue
             }
-            if (blockLength < 28) {
+            if (blockLength < Ntb16Codec.MIN_BLOCK_LENGTH) {
                 if (!resynchronize("Invalid NTB16 block length $blockLength")) return
                 continue
             }
@@ -262,9 +262,9 @@ class NcmUsbBridge internal constructor(
             resyncReason = reason
             resyncSkipped = 0
         }
-        val next = (1..bufferedSize - NTH16_LENGTH).firstOrNull(::plausibleHeaderAt)
+        val next = (1..bufferedSize - Ntb16Codec.NTH_LENGTH).firstOrNull { Ntb16Codec.plausibleHeaderAt(buffered, it) }
         // Without a header, keep the bytes that could still be the start of one.
-        val skipped = next ?: (bufferedSize - (NTH16_LENGTH - 1)).coerceAtLeast(0)
+        val skipped = next ?: (bufferedSize - (Ntb16Codec.NTH_LENGTH - 1)).coerceAtLeast(0)
         discard(skipped)
         resyncSkipped += skipped
         return next != null
@@ -276,16 +276,6 @@ class NcmUsbBridge internal constructor(
         if (resyncCount <= LOGGED_RESYNCS || resyncCount % 50 == 0) {
             runCatching { onDiagnostic("NCM resynchronized after $reason; skipped=$resyncSkipped resyncs=$resyncCount") }
         }
-    }
-
-    /** Stricter than the normal path, so payload bytes are unlikely to pass as a header. */
-    private fun plausibleHeaderAt(offset: Int): Boolean {
-        if (readU32(buffered, offset) != Ntb16Codec.NTH16_SIG) return false
-        val headerLength = readU16(buffered, offset + 4)
-        val blockLength = readU16(buffered, offset + 8)
-        val ndpIndex = readU16(buffered, offset + 10)
-        return headerLength == NTH16_LENGTH && blockLength >= 28 &&
-            ndpIndex >= NTH16_LENGTH && ndpIndex % 4 == 0 && ndpIndex + 8 <= blockLength
     }
 
     private fun discard(count: Int) {
@@ -400,19 +390,9 @@ class NcmUsbBridge internal constructor(
         if (closed) throw IphoneUsbException.DeviceUnavailable("NCM bridge is closed")
     }
 
-    private fun readU16(source: ByteArray, offset: Int): Int =
-        (source[offset].toInt() and 0xff) or ((source[offset + 1].toInt() and 0xff) shl 8)
-
-    private fun readU32(source: ByteArray, offset: Int): Int =
-        (source[offset].toInt() and 0xff) or
-            ((source[offset + 1].toInt() and 0xff) shl 8) or
-            ((source[offset + 2].toInt() and 0xff) shl 16) or
-            ((source[offset + 3].toInt() and 0xff) shl 24)
-
     companion object {
         private const val READ_CHUNK_BYTES = 32 * 1024
         private const val USB_PACKET_SIZE = 512
-        private const val NTH16_LENGTH = 12
         private const val MAX_RESYNCS_PER_WINDOW = 16
         private const val RESYNC_WINDOW_NANOS = 10_000_000_000L
         private const val LOGGED_RESYNCS = 5

@@ -148,6 +148,12 @@
         <activity android:name=".main.ModuleRestartActivity" android:exported="false"
             android:process=":module_restart" android:taskAffinity="${applicationId}.module_restart"
             android:excludeFromRecents="true" android:theme="@android:style/Theme.Black.NoTitleBar" />
+        <activity android:name=".dex.WirelessDexActivity"
+            android:exported="false"
+            android:resizeableActivity="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
+            android:label="@string/dex_title"
+            android:theme="@style/AppTheme" />
         <activity android:name=".carplay.DirectCarPlayActivity" android:exported="false"
             android:theme="@style/AppTheme.ConnectionOverlay"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode|density|keyboardHidden"

@@ -1516,50 +1516,6 @@ class VideoDecoder(
     }
 
     /**
-     * Splits a combined packet into multiple NAL units and normalizes start codes.
-     */
-    private fun forEachNalUnit(buffer: ByteArray, offset: Int, size: Int, callback: (ByteArray, Int) -> Unit) {
-        var currentPos = offset
-        val limit = offset + size
-
-        while (currentPos < limit - 3) {
-            var nalStart = -1
-            var startCodeLen = 0
-
-            for (i in currentPos until limit - 3) {
-                if (buffer[i].toInt() == 0 && buffer[i+1].toInt() == 0) {
-                    if (buffer[i+2].toInt() == 0 && buffer[i+3].toInt() == 1) {
-                        nalStart = i; startCodeLen = 4; break
-                    } else if (buffer[i+2].toInt() == 1) {
-                        nalStart = i; startCodeLen = 3; break
-                    }
-                }
-            }
-
-            if (nalStart != -1) {
-                var nalEnd = limit
-                for (j in (nalStart + startCodeLen) until limit - 3) {
-                    if (buffer[j].toInt() == 0 && buffer[j+1].toInt() == 0 &&
-                        (buffer[j+2].toInt() == 1 || (buffer[j+2].toInt() == 0 && buffer[j+3].toInt() == 1))) {
-                        nalEnd = j; break
-                    }
-                }
-
-                val rawNal = buffer.copyOfRange(nalStart, nalEnd)
-                val fixedNal = if (startCodeLen == 3) {
-                    // Normalize to 4-byte start codes for better decoder compatibility
-                    ByteArray(rawNal.size + 1).apply {
-                        this[0] = 0; System.arraycopy(rawNal, 0, this, 1, rawNal.size)
-                    }
-                } else rawNal
-
-                callback(fixedNal, if (startCodeLen == 3) 4 else 4)
-                currentPos = nalEnd
-            } else break
-        }
-    }
-
-    /**
      * Reads this session's sequence parameter set: picture size for the codec, and the buffering
      * fields for the log.
      *
@@ -1640,7 +1596,7 @@ class VideoDecoder(
      * Extracts SPS/PPS/VPS data for the decoder configuration (CSD).
      */
     private fun scanAndApplyConfig(buffer: ByteArray, offset: Int, size: Int, type: CodecType) {
-        forEachNalUnit(buffer, offset, size) { nalData, headerLen ->
+        NormalizedNalUnits.forEach(buffer, offset, size) { nalData, headerLen ->
             val nalFirstByte = nalData[headerLen].toInt()
             if (type == CodecType.H264) {
                 val nalType = nalFirstByte and 0x1F
@@ -1944,14 +1900,14 @@ class VideoDecoder(
      *
      * Diagnostic only - see [ParameterSetTracker] for why nothing here writes to the stored CSD or
      * the configured size. Runs only on units the config scanner says carry parameter sets, which is
-     * keyframes and config messages, so the per-NAL copying [forEachNalUnit] does is paid a few times
+     * keyframes and config messages, so the per-NAL copying [NormalizedNalUnits.forEach] does is paid a few times
      * a minute rather than sixty times a second.
      */
     private fun trackParameterSets(data: ByteArray, offset: Int, size: Int) {
         val hevc = currentCodecType == CodecType.H265
         var spsNal: ByteArray? = null
         var spsHeaderLen = 0
-        forEachNalUnit(data, offset, size) { nalData, headerLen ->
+        NormalizedNalUnits.forEach(data, offset, size) { nalData, headerLen ->
             val first = nalData[headerLen].toInt()
             val kind = if (hevc) {
                 when ((first and 0x7E) shr 1) {

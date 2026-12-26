@@ -60,8 +60,12 @@ internal class ZeekrIncomingCall(
     ) {
         appContext = context.applicationContext
         hudPublisher = HudCallPublisher(context.applicationContext ?: context)
-        if (supported(context)) listen()
+        if (supported(context)) {
+            answerMonitor = HandsFreeAnswerMonitor(context.applicationContext, ::onHandsFreeState)
+            listen()
+        }
     }
+    private var answerMonitor: HandsFreeAnswerMonitor? = null
     private var sdk: ClusterPhoneSdk? = null
     private var triedSdk = false
     private var pendingWheel: Runnable? = null
@@ -95,14 +99,9 @@ internal class ZeekrIncomingCall(
             sdk = ClusterPhoneSdk.acquire(ctx)
             sdk?.listener = wheelCallback
         }
-        val adapter = sdk ?: return send(call)
-        return try {
-            adapter.publish(call)
-            true
-        } catch (e: Exception) {
-            AppLog.w("Cluster phone update failed: " + (e.cause ?: e).javaClass.simpleName)
-            send(call)
-        }
+        // The stock Bluetooth phone publishes one PHONE_UPDATE_CALL_INFO_NOTIFY per call.
+        // systemhmi.set returns whether it accepted the display event.
+        return send(call)
     }
 
     private var hudPublisher: HudCallPublisher? = null
@@ -162,6 +161,8 @@ internal class ZeekrIncomingCall(
     }
 
     fun close() {
+        answerMonitor?.watch(null)
+        answerMonitor = null
         if (registered) appContext?.unregisterReceiver(receiver)
         registered = false
         pendingWheel?.let(cancel)
@@ -241,6 +242,7 @@ internal class ZeekrIncomingCall(
             pendingWheel?.let(cancel)
             pendingWheel = null
         }
+        answerMonitor?.watch(next?.takeIf { it.state == ClusterCallState.DIALING || it.state == ClusterCallState.RINGING }?.number)
         hudPublisher?.update(next)
         if (next == displayed) return
         if (publishDisplay(next)) {
@@ -264,7 +266,7 @@ internal class ZeekrIncomingCall(
                     put("callDuration", next?.durationMs ?: 0L)
                     put("index", 0)
                     put("isHandFree", next != null)
-                    put("isMicOnVehicleMuted", false)
+                    put("isMicOnVehicleMuted", context.getSystemService(android.media.AudioManager::class.java)?.isMicrophoneMute == true)
                     put("isRingtoneMuted", false)
                     put("contactName", next?.name)
                     put("contactNumber", next?.number)

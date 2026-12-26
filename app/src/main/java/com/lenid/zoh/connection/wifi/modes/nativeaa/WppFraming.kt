@@ -1,5 +1,7 @@
 package com.lenid.zoh.connection.wifi.modes.nativeaa
 
+import java.io.OutputStream
+
 /**
  * The wire framing of the Android Auto WiFi Projection Protocol, as spoken over the RFCOMM channel
  * before the phone joins our network.
@@ -51,6 +53,11 @@ object WppFraming {
     /** A complete frame: header for [payload] of message type [type], then the payload itself. */
     fun encodeFrame(payload: ByteArray, type: Int): ByteArray =
         encodeHeader(payload.size, type) + payload
+
+    internal fun writeFrame(output: OutputStream, payload: ByteArray, type: Int) {
+        output.write(encodeFrame(payload, type))
+        output.flush()
+    }
 
     /** The payload length declared by a [HEADER_SIZE]-byte header. */
     fun decodePayloadSize(header: ByteArray): Int {

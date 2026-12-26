@@ -6,11 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import com.lenid.zoh.BuildConfig
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.File
-import java.math.BigDecimal
-import java.math.BigInteger
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -20,7 +16,6 @@ object SettingsBackupManager {
     // Backups exported before the rename used this format id and file name. Keep accepting
     // them so users do not lose access to existing backups after updating.
     const val LEGACY_FORMAT = "headunit-revived-settings"
-    private val SUPPORTED_FORMATS = setOf(FORMAT, LEGACY_FORMAT)
     const val VERSION = 1
     const val MIME_TYPE = "application/json"
     val DOCUMENT_PICKER_MIME_TYPES = arrayOf(MIME_TYPE)
@@ -51,228 +46,7 @@ object SettingsBackupManager {
         STRING_SET
     }
 
-    internal val backupKeys = linkedMapOf(
-        "driver-profiles" to ValueType.STRING,
-        "support-quick-action" to ValueType.INT,
-        "support-wake-picture" to ValueType.BOOLEAN,
-        "allow-devices" to ValueType.STRING_SET,
-        "network-addresses" to ValueType.STRING_SET,
-        "bt-address" to ValueType.STRING,
-        "bt-announce" to ValueType.STRING,
-        "resolutionId" to ValueType.INT,
-        "video-fit-mode" to ValueType.INT,
-        // Older backups carry the boolean this replaced. parseImportJson drops keys it does
-        // not know, so without this an old backup loses the setting; Settings.videoFitMode
-        // migrates the restored boolean on first read.
-        "stretch_to_fill" to ValueType.BOOLEAN,
-        "enable-car-launcher" to ValueType.BOOLEAN,
-        "enable-floating-button" to ValueType.BOOLEAN,
-        "floating-button-connection-status-mode" to ValueType.BOOLEAN,
-        "floating-button-x-percent" to ValueType.INT,
-        "floating-button-y-percent" to ValueType.INT,
-        "floating-button-opacity-percent" to ValueType.INT,
-        "floating-button-disconnected-opacity-percent" to ValueType.INT,
-        "floating-button-size-dp" to ValueType.INT,
-        "aa-exit-action" to ValueType.INT,
-        "forced_scale" to ValueType.BOOLEAN,
-        "hud_mirroring" to ValueType.BOOLEAN,
-        "ui-scale-home-percent" to ValueType.INT,
-        "ui-scale-settings-percent" to ValueType.INT,
-        "mic-sample-rate" to ValueType.INT,
-        "gps-navigation" to ValueType.BOOLEAN,
-        "show-navigation-notifications" to ValueType.BOOLEAN,
-        Settings.KEY_SYNC_MEDIA_SESSION_AA_METADATA to ValueType.BOOLEAN,
-        "night-mode" to ValueType.INT,
-        "night-mode-threshold-lux" to ValueType.INT,
-        "night-mode-threshold-brightness" to ValueType.INT,
-        "key-codes" to ValueType.STRING_SET,
-        Settings.KEY_LOG_LEVEL to ValueType.INT,
-        // Where the log comes from and where it lands. A round that asks for a particular capture
-        // has to be able to seed these the same way it seeds the level.
-        Settings.KEY_LOG_SOURCE to ValueType.INT,
-        Settings.KEY_LOG_LOCATION to ValueType.INT,
-        // Lets an automation tool configure this unit at all, so it has to survive a reinstall or
-        // the tool goes silent with no indication why.
-        Settings.KEY_ALLOW_EXTERNAL_CONFIGURATION to ValueType.BOOLEAN,
-        // The video fault injector and its dosage. Not user settings, but a test round sets them
-        // per arm, and carrying them is what lets a whole arm be written in one call.
-        "debug-video-fault-injection" to ValueType.INT,
-        "debug-video-fault-rate" to ValueType.INT,
-        "debug-video-fault-budget" to ValueType.INT,
-        "debug-video-low-latency" to ValueType.BOOLEAN,
-        "debug-video-feed-hold-ms" to ValueType.INT,
-        "debug-force-memory-profile" to ValueType.STRING,
-        "view-mode" to ValueType.INT,
-        Settings.KEY_SCREEN_ORIENTATION to ValueType.INT,
-        "dpi-pixel-density" to ValueType.INT,
-        "display-size-preset" to ValueType.STRING,
-        "pixel-aspect-ratio-e4" to ValueType.INT,
-        "fake_speed" to ValueType.BOOLEAN,
-        "inset-left" to ValueType.INT,
-        "inset-top" to ValueType.INT,
-        "inset-right" to ValueType.INT,
-        "inset-bottom" to ValueType.INT,
-        "margin-left" to ValueType.INT,
-        "margin-top" to ValueType.INT,
-        "margin-right" to ValueType.INT,
-        "margin-bottom" to ValueType.INT,
-        "fullscreen-mode" to ValueType.INT,
-        "force-software-decoding" to ValueType.BOOLEAN,
-        "software-video-decoder" to ValueType.INT,
-        "right-hand-drive" to ValueType.BOOLEAN,
-        "vehicle-display-name" to ValueType.STRING,
-        "vehicle-make" to ValueType.STRING,
-        "vehicle-model" to ValueType.STRING,
-        "vehicle-year" to ValueType.STRING,
-        "vehicle-id" to ValueType.STRING,
-        "vehicle-type" to ValueType.INT,
-        "head-unit-make" to ValueType.STRING,
-        "head-unit-model" to ValueType.STRING,
-        "wifi-connection-mode" to ValueType.INT,
-        "video-codec" to ValueType.STRING,
-        "fps-limit" to ValueType.INT,
-        "auto-connect-last-session" to ValueType.BOOLEAN,
-        "auto-connect-single-usb" to ValueType.BOOLEAN,
-        "enable-audio-sink" to ValueType.BOOLEAN,
-        "static-audio-focus" to ValueType.BOOLEAN,
-        // Enum-backed, but INT is safe: Settings.playbackFocusMode reads it through
-        // PlaybackFocusPolicy.Mode.fromInt, which falls back to AUTO for anything out of range.
-        "playback-focus-mode" to ValueType.INT,
-        // Same reasoning: read through MediaKeyRoutingPolicy.Mode.fromInt, which falls back to
-        // ALWAYS for anything out of range.
-        "media-key-routing" to ValueType.INT,
-        "separate-audio-streams" to ValueType.BOOLEAN,
-        // AudioManager.STREAM_* constants; AudioStreamTester falls back to the media stream
-        // for anything it does not recognise, so an out-of-range value cannot break playback.
-        "media-audio-stream" to ValueType.INT,
-        "guidance-audio-stream" to ValueType.INT,
-        "system-audio-stream" to ValueType.INT,
-        "use-head-unit-microphone" to ValueType.BOOLEAN,
-        "mic-input-source" to ValueType.INT,
-        "audio-latency-multiplier" to ValueType.INT,
-        "audio-queue-capacity" to ValueType.INT,
-        "use-aac-audio" to ValueType.BOOLEAN,
-        "audio-quality" to ValueType.STRING,
-        "mic-echo-canceler" to ValueType.BOOLEAN,
-        "mic-noise-suppressor" to ValueType.BOOLEAN,
-        "mic-auto-gain-control" to ValueType.BOOLEAN,
-        "attach_hw_dsp_equalizer" to ValueType.BOOLEAN,
-        "use-native-ssl" to ValueType.BOOLEAN,
-        "auto-connect-delay-seconds" to ValueType.INT,
-        "auto-start-on-usb" to ValueType.BOOLEAN,
-        "auto-start-on-boot" to ValueType.BOOLEAN,
-        "auto-start-on-screen-on" to ValueType.BOOLEAN,
-        "auto-start-on-wifi" to ValueType.BOOLEAN,
-        "auto-start-wifi-ssid" to ValueType.STRING,
-        "listen-for-usb-devices" to ValueType.BOOLEAN,
-        "reopen-on-reconnection" to ValueType.BOOLEAN,
-        "auto-connect-priority-order" to ValueType.STRING,
-        "auto-start-bt-macs" to ValueType.STRING_SET,
-        "auto-start-bt-name" to ValueType.STRING,
-        "auto-disconnect-bt-macs" to ValueType.STRING_SET,
-        "native-poke-bt-macs" to ValueType.STRING_SET,
-        "native-poke-all-paired" to ValueType.BOOLEAN,
-        "auto-disconnect-bt-delay-seconds" to ValueType.INT,
-        "app-language" to ValueType.STRING,
-        "media-volume-offset" to ValueType.INT,
-        "assistant-volume-offset" to ValueType.INT,
-        "navigation-volume-offset" to ValueType.INT,
-        "night-mode-manual-start" to ValueType.INT,
-        "night-mode-manual-end" to ValueType.INT,
-        "app-theme-threshold-lux" to ValueType.INT,
-        "app-theme-threshold-brightness" to ValueType.INT,
-        "app-theme-manual-start" to ValueType.INT,
-        "app-theme-manual-end" to ValueType.INT,
-        "show-fps-counter" to ValueType.BOOLEAN,
-        "overlay-position" to ValueType.INT,
-        "overlay-fields" to ValueType.INT,
-        "monochrome-icons" to ValueType.BOOLEAN,
-        "auto-monochrome-buttons-at-night" to ValueType.BOOLEAN,
-        "home-background-night-mode" to ValueType.INT,
-        "use-extreme-dark-mode" to ValueType.BOOLEAN,
-        "use-gradient-background" to ValueType.BOOLEAN,
-        "aa-monochrome-enabled" to ValueType.BOOLEAN,
-        "aa-desaturation-level" to ValueType.INT,
-        "app-theme" to ValueType.INT,
-        "enable-rotary" to ValueType.BOOLEAN,
-        "kill-on-disconnect" to ValueType.BOOLEAN,
-        "auto-enable-hotspot" to ValueType.BOOLEAN,
-        "wait-for-wifi-before-wifi-direct" to ValueType.BOOLEAN,
-        "wait-for-wifi-timeout" to ValueType.INT,
-        "helper-connection-strategy" to ValueType.INT,
-        "bluetooth-manager-service-name" to ValueType.STRING,
-        // On by default, so what is worth carrying is the opt-out: a user who turned it off should
-        // not have to find it again after a reinstall.
-        // The mode itself is carried, so leaving this behind would restore Native AA onto a
-        // flagged unit in the one state where it refuses to start, and the row that turns it back
-        // on renders only on flagged units.
-        "native-aa-ignore-external-bt" to ValueType.BOOLEAN,
-        // Selectable from the Android Auto mode block now that the route is wired.
-        "native-ap-transport" to ValueType.INT,
-        "hotspot-interface" to ValueType.STRING,
-        "use-libusb" to ValueType.BOOLEAN,
-        // Custom loading screen display options. The picked image/video is copied into the app's
-        // private storage, so the media path/type cannot be restored on another install and are not
-        // backed up (only these display preferences are, and apply once the media is added again).
-        "loading-screen-show-text" to ValueType.BOOLEAN,
-        "loading-screen-keep-aspect-ratio" to ValueType.BOOLEAN,
-        "loading-screen-loop-video" to ValueType.BOOLEAN,
-        "loading-screen-scale-percent" to ValueType.INT,
-        // Wireless hotspot host credentials and manual BSSID override.
-        "hotspot-ssid" to ValueType.STRING,
-        "hotspot-password" to ValueType.STRING,
-        // The WiFi Direct pair, for the same reason: the user typed it and a reinstall is exactly
-        // when they want it back. No half-pair guard is needed because Settings.wifiDirectGroupIdentity
-        // reads null unless both keys are present, and a fresh pair is then minted.
-        "wifi-direct-group-name" to ValueType.STRING,
-        "wifi-direct-group-passphrase" to ValueType.STRING,
-        "wifi-direct-identity-user-set" to ValueType.BOOLEAN,
-        // Which band to ask for, on either transport: a property of this unit's radio, found by
-        // trial, so it should survive the reinstall that is exactly when somebody exports their
-        // settings.
-        "hotspot-band" to ValueType.INT,
-        "wifi-direct-band" to ValueType.INT,
-        // And which channel within the 5 GHz band, which is a property of the user's phone and
-        // regulatory domain rather than of this unit, so it is worth even more across a reinstall.
-        "wifi-5ghz-channel" to ValueType.INT,
-        "static-bssid" to ValueType.STRING,
-        "static-p2p-bssid" to ValueType.STRING,
-        // Touch calibration fix and toast visibility.
-        "show-toast-messages" to ValueType.BOOLEAN,
-        "usb-blacklist" to ValueType.STRING_SET
-    )
-
-    private val projectionRestartKeys = setOf(
-        "resolutionId",
-        "video-fit-mode",
-        "video-codec",
-        "fps-limit",
-        "dpi-pixel-density",
-        "pixel-aspect-ratio-e4",
-        "force-software-decoding",
-        "software-video-decoder",
-        "enable-rotary",
-        "enable-audio-sink",
-        "use-head-unit-microphone",
-        "static-audio-focus",
-        "playback-focus-mode",
-        "separate-audio-streams",
-        "media-audio-stream",
-        "guidance-audio-stream",
-        "system-audio-stream",
-        "use-aac-audio",
-        "audio-quality",
-        "attach_hw_dsp_equalizer",
-        "audio-latency-multiplier",
-        "audio-queue-capacity",
-        "use-native-ssl",
-        "inset-left",
-        "inset-top",
-        "inset-right",
-        "inset-bottom",
-        "wifi-connection-mode",
-        "use-libusb"
-    )
+    internal val backupKeys get() = SettingsBackupSchema.keys
 
     fun defaultFileName(): String {
         val timestamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
@@ -284,63 +58,10 @@ object SettingsBackupManager {
         return exportToJson(prefs.all, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)
     }
 
-    fun exportToJson(
-        preferences: Map<String, *>,
-        appVersionName: String,
-        appVersionCode: Int
-    ): String {
-        val settingsJson = JSONObject()
-        backupKeys.forEach { (key, type) ->
-            val value = preferences[key] ?: return@forEach
-            putExportValue(settingsJson, key, type, value)
-        }
+    fun exportToJson(preferences: Map<String, *>, appVersionName: String, appVersionCode: Int): String =
+        SettingsBackupJson.exportToJson(preferences, appVersionName, appVersionCode)
 
-        return JSONObject()
-            .put("format", FORMAT)
-            .put("version", VERSION)
-            .put(
-                "app",
-                JSONObject()
-                    .put("versionName", appVersionName)
-                    .put("versionCode", appVersionCode)
-            )
-            .put("settings", settingsJson)
-            .toString(2)
-    }
-
-    fun parseImportJson(json: String): ImportData {
-        val root = JSONObject(json)
-        if (root.optString("format") !in SUPPORTED_FORMATS) {
-            throw IllegalArgumentException("Unsupported settings backup format")
-        }
-        if (root.optInt("version", VERSION) > VERSION) {
-            throw IllegalArgumentException("Unsupported settings backup version")
-        }
-
-        val settings = root.optJSONObject("settings")
-            ?: throw IllegalArgumentException("Settings backup is missing settings")
-        val parsedValues = linkedMapOf<String, Any>()
-        var skippedKeys = 0
-        val keys = settings.keys()
-
-        while (keys.hasNext()) {
-            val key = keys.next()
-            val type = backupKeys[key]
-            if (type == null) {
-                skippedKeys++
-                continue
-            }
-
-            val value = parseImportValue(settings.get(key), type)
-            if (value == null) {
-                skippedKeys++
-            } else {
-                parsedValues[key] = value
-            }
-        }
-
-        return ImportData(parsedValues, skippedKeys)
-    }
+    fun parseImportJson(json: String): ImportData = SettingsBackupJson.parseImportJson(json)
 
     fun importFromUri(context: Context, uri: Uri): ImportResult {
         val json = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8).use { reader ->
@@ -453,63 +174,7 @@ object SettingsBackupManager {
     }
 
     fun requiresProjectionRestart(changedKeys: Set<String>): Boolean {
-        return changedKeys.any { it in projectionRestartKeys }
-    }
-
-    private fun putExportValue(settingsJson: JSONObject, key: String, type: ValueType, value: Any) {
-        when (type) {
-            ValueType.BOOLEAN -> if (value is Boolean) settingsJson.put(key, value)
-            ValueType.INT -> if (value is Int) settingsJson.put(key, value)
-            ValueType.STRING -> if (value is String) settingsJson.put(key, value)
-            ValueType.STRING_SET -> {
-                val set = value as? Set<*> ?: return
-                val strings = set.mapNotNull { it as? String }
-                if (strings.size == set.size) {
-                    settingsJson.put(key, JSONArray(strings.sorted()))
-                }
-            }
-        }
-    }
-
-    private fun parseImportValue(value: Any, type: ValueType): Any? {
-        return when (type) {
-            ValueType.BOOLEAN -> value as? Boolean
-            ValueType.INT -> parseInt(value)
-            ValueType.STRING -> value as? String
-            ValueType.STRING_SET -> parseStringSet(value)
-        }
-    }
-
-    private fun parseInt(value: Any): Int? {
-        val longValue = when (value) {
-            is Int -> return value
-            is Long -> value
-            is Short -> value.toLong()
-            is Byte -> value.toLong()
-            is BigInteger -> if (value.bitLength() <= Int.SIZE_BITS - 1) value.toLong() else return null
-            is BigDecimal -> runCatching { value.longValueExact() }.getOrNull() ?: return null
-            is Double -> {
-                if (value.isNaN() || value.isInfinite() || value % 1.0 != 0.0) return null
-                value.toLong()
-            }
-            is Float -> {
-                if (value.isNaN() || value.isInfinite() || value % 1.0f != 0.0f) return null
-                value.toLong()
-            }
-            else -> return null
-        }
-        return if (longValue in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()) longValue.toInt() else null
-    }
-
-    private fun parseStringSet(value: Any): Set<String>? {
-        val array = value as? JSONArray ?: return null
-        val result = sortedSetOf<String>()
-        for (index in 0 until array.length()) {
-            val item = array.opt(index)
-            if (item !is String) return null
-            result.add(item)
-        }
-        return result
+        return changedKeys.any { it in SettingsBackupSchema.projectionRestartKeys }
     }
 
     private fun applyValues(prefs: SharedPreferences, values: Map<String, Any>) {

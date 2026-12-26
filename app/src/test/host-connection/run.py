@@ -7,7 +7,9 @@ codecs, and Handler scheduling are not device simulations. Methods are extracted
 production so the tests exercise the whole entry/teardown paths, not copies of guards.
 """
 from pathlib import Path
-import os, re, subprocess, sys, hashlib, json, shutil
+import os, subprocess, sys, hashlib, json, shutil
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from host_tools.kotlin_toolchain import kotlin_toolchain
 ROOT=Path(sys.argv[1]).resolve() if len(sys.argv)>1 else Path(__file__).resolve().parents[4]
 if not (ROOT/'app/src/main/java').is_dir():
     raise SystemExit('Pass the extracted source/ directory as the first argument.')
@@ -87,9 +89,7 @@ class CommManager {
  private var sessionReachedHandshake=false
  private var silentPeerFailures=0
  private var lastAttemptedEndpoint:String?=null
- private val keyStates=mutableMapOf<Int,Int>()
- private var btMediaLinkCached:Boolean?=null
- private var btMediaLinkCheckedAt:Long?=null
+ private val keyDispatcher=object { fun reset() {} }
  private fun dropOwedScans(){}
  private fun noteHandshakeOutcome(silent:Boolean){}
  private fun settleSessionClaim(formed:Boolean){}
@@ -874,44 +874,14 @@ object AppLog{fun i(s:String){};fun w(s:String){};fun e(s:String){};fun e(t:Thro
 (OUT/'full-production-file-sha256.json').write_text(json.dumps(meta,indent=2))
 
 (OUT/'extracted-method-sha256.json').write_text(json.dumps(methods,indent=2))
-# Prefer the project's exact cached toolchain. Otherwise use the installed Kotlin distribution.
-cache=Path(os.environ.get("GRADLE_USER_HOME", str(Path.home()/".gradle")))/"caches/modules-2/files-2.1"
-def cached(group,artifact,version="*"):
-    found=sorted(path for path in (cache/group/artifact).glob(version+"/*/*.jar")
-        if path.name == artifact+"-"+path.parent.parent.name+".jar")
-    if not found: raise FileNotFoundError(artifact)
-    return found[0]
-# The build's Kotlin version, so the harness compiles with the jars Gradle already cached.
-KOTLIN=re.search(r'kotlin-gradle-plugin:([0-9.]+)',(ROOT/"build.gradle.kts").read_text()).group(1)
-COROUTINES="1.8.0"  # what kotlin-compiler-embeddable 2.4.x depends on, so Gradle caches it too
-try:
-    stdlib=cached("org.jetbrains.kotlin","kotlin-stdlib",KOTLIN)
-    annotations=cached("org.jetbrains","annotations","13.0")
-    coroutines=cached("org.jetbrains.kotlinx","kotlinx-coroutines-core-jvm",COROUTINES)
-    compile_jars=[cached("org.jetbrains.kotlin","kotlin-compiler-embeddable",KOTLIN),stdlib,
-        cached("org.jetbrains.kotlin","kotlin-reflect","1.6.10"),
-        cached("org.jetbrains.kotlin","kotlin-script-runtime",KOTLIN),coroutines,annotations]
-    runtime_jars=[stdlib,coroutines,annotations]
-    toolchain="Gradle cache: Kotlin "+KOTLIN+" / kotlinx-coroutines "+COROUTINES
-except FileNotFoundError:
-    home=os.environ.get("KOTLIN_HOME")
-    executable=shutil.which("kotlinc")
-    if not home and not executable:
-        raise SystemExit("Run Gradle tests to cache Kotlin "+KOTLIN+", or set KOTLIN_HOME to a Kotlin distribution.")
-    lib=(Path(home) if home else Path(executable).resolve().parents[1])/"lib"
-    compile_jars=[lib/f for f in ["kotlin-compiler.jar","kotlin-stdlib.jar","kotlin-reflect.jar",
-        "kotlin-script-runtime.jar","kotlinx-coroutines-core-jvm.jar","annotations-13.0.jar"]]
-    runtime_jars=[lib/f for f in ["kotlin-stdlib.jar","kotlinx-coroutines-core-jvm.jar","annotations-13.0.jar"]]
-    toolchain="Installed Kotlin distribution: "+str(lib.parent)
-    for jar in compile_jars+runtime_jars:
-        if not jar.is_file(): raise SystemExit("Missing dependency: "+str(jar))
+compile_jars, runtime_jars, toolchain = kotlin_toolchain(ROOT)
 print("TOOLCHAIN:",toolchain,flush=True)
 (OUT/"toolchain.json").write_text(json.dumps({"description":toolchain,"jars":[
     {"path":str(j),"sha256":hashlib.sha256(j.read_bytes()).hexdigest()} for j in dict.fromkeys(compile_jars+runtime_jars)
 ]},indent=2))
 cp=os.pathsep.join(map(str,runtime_jars));compiler=os.pathsep.join(map(str,compile_jars))
 subprocess.run(["java","-cp",compiler,"org.jetbrains.kotlin.cli.jvm.K2JVMCompiler","-no-stdlib","-no-reflect","-nowarn",
-    "-classpath",cp,"-d",str(OUT/"probe.jar"),*map(str,sorted(OUT.glob("*.kt")))],check=True,timeout=45)
+    "-classpath",cp,"-d",str(OUT/"probe.jar"),*map(str,sorted(OUT.glob("*.kt")))],check=True,timeout=180)
 subprocess.run(["java","-cp",str(OUT/"probe.jar")+os.pathsep+cp,"lifecycle.ProbeKt"],check=True,timeout=35)
 
 # Exercise real playback ownership as well when both independently mergeable changes are present.

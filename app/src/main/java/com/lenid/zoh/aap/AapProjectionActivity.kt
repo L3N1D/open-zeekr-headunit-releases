@@ -1,5 +1,6 @@
 package com.lenid.zoh.aap
 
+import com.lenid.zoh.view.LoadingMediaLayout
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -63,7 +64,6 @@ import com.lenid.zoh.aap.AapService
 import android.content.IntentFilter
 import com.lenid.zoh.view.ProjectionViewScaler
 import android.animation.ObjectAnimator
-import android.animation.PropertyValuesHolder
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.VideoView
@@ -1520,24 +1520,7 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
         val scalePercent = settings.loadingScreenScalePercent
         val scale = scalePercent / 100f
 
-        val ov = overlay
-        val img = customImage
-        if (ov != null && img != null) {
-            ov.post {
-                val cw = ov.width
-                val ch = ov.height
-                if (cw > 0 && ch > 0) {
-                    val lp = img.layoutParams as? FrameLayout.LayoutParams
-                    if (lp != null) {
-                        lp.width = (cw * scale).toInt()
-                        lp.height = (ch * scale).toInt()
-                        lp.gravity = android.view.Gravity.CENTER
-                        img.layoutParams = lp
-                    }
-                }
-            }
-        }
-        customImage?.scaleType = if (keepRatio) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.FIT_XY
+        LoadingMediaLayout.prepareImage(overlay, customImage, scale, keepRatio)
 
         try {
             when (mediaType) {
@@ -1547,16 +1530,7 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
                     if (keepRatio) {
                         customImage?.let { imageView ->
                             kenBurnsAnimator?.cancel()
-                            val scaleAnim = ObjectAnimator.ofPropertyValuesHolder(
-                                imageView,
-                                PropertyValuesHolder.ofFloat("scaleX", 1.0f, 1.05f),
-                                PropertyValuesHolder.ofFloat("scaleY", 1.0f, 1.05f)
-                            )
-                            scaleAnim.duration = 8000
-                            scaleAnim.repeatMode = ObjectAnimator.REVERSE
-                            scaleAnim.repeatCount = ObjectAnimator.INFINITE
-                            scaleAnim.start()
-                            kenBurnsAnimator = scaleAnim
+                            kenBurnsAnimator = LoadingMediaLayout.startImageZoom(imageView)
                         }
                     }
                 }
@@ -1572,37 +1546,9 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
                         mp.setVolume(0f, 0f)
 
                         try {
-                            val vw = mp.videoWidth
-                            val vh = mp.videoHeight
-                            val ov = overlay
-                            val cv = customVideo
-                            if (ov != null && cv != null) {
-                                val cw = ov.width
-                                val ch = ov.height
-                                if (cw > 0 && ch > 0) {
-                                    val lp = cv.layoutParams as FrameLayout.LayoutParams
-                                    if (keepRatio && vw > 0 && vh > 0) {
-                                        val videoRatio = vw.toFloat() / vh
-                                        val containerRatio = cw.toFloat() / ch
-                                        val baseWidth: Int
-                                        val baseHeight: Int
-                                        if (videoRatio > containerRatio) {
-                                            baseWidth = cw
-                                            baseHeight = (cw / videoRatio).toInt()
-                                        } else {
-                                            baseHeight = ch
-                                            baseWidth = (ch * videoRatio).toInt()
-                                        }
-                                        lp.width = (baseWidth * scale).toInt()
-                                        lp.height = (baseHeight * scale).toInt()
-                                    } else {
-                                        lp.width = (cw * scale).toInt()
-                                        lp.height = (ch * scale).toInt()
-                                    }
-                                    lp.gravity = android.view.Gravity.CENTER
-                                    cv.layoutParams = lp
-                                }
-                            }
+                            LoadingMediaLayout.resizeVideo(
+                                overlay, customVideo, scale, keepRatio, mp.videoWidth, mp.videoHeight
+                            )
                         } catch (e: Exception) {
                             AppLog.w("Could not resize video: ${e.message}")
                         }

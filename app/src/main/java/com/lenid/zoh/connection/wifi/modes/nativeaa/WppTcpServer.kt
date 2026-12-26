@@ -1,6 +1,7 @@
 package com.lenid.zoh.connection.wifi.modes.nativeaa
 
 import android.content.Context
+import com.lenid.zoh.connection.wifi.modes.nativeaa.NativeAaHandshakeManager.ProtobufMessage
 import android.os.SystemClock
 import com.lenid.zoh.connection.wifi.direct.GroupIdentityStability
 import com.lenid.zoh.aap.protocol.proto.Wireless
@@ -255,7 +256,7 @@ class WppTcpServer(
         factory: SSLSocketFactory,
         generation: Long
     ) = withContext(Dispatchers.IO) {
-        val inbound = Channel<NativeAaHandshakeManager.ProtobufMessage>(INBOUND_QUEUE_CAPACITY)
+        val inbound = Channel<ProtobufMessage>(INBOUND_QUEUE_CAPACITY)
         var readerJob: Job? = null
         var socket: SSLSocket? = null
         try {
@@ -290,7 +291,7 @@ class WppTcpServer(
 
             readerJob = scope.launch(Dispatchers.IO + CoroutineName("WppTcp-Reader")) {
                 try {
-                    while (isActive) inbound.send(readFrame(input))
+                    while (isActive) inbound.send(ProtobufMessage.readFrom(input))
                 } catch (e: Exception) {
                     AppLog.d("WppTcpServer: reader ended: ${e.message}")
                 } finally {
@@ -376,14 +377,14 @@ class WppTcpServer(
      */
     private suspend fun runExchange(
         output: OutputStream,
-        inbound: Channel<NativeAaHandshakeManager.ProtobufMessage>,
+        inbound: Channel<ProtobufMessage>,
         generation: Long
     ) {
         val session = WppHandshakeSession()
         var stageEnteredAt = SystemClock.elapsedRealtime()
         var readerClosed = false
 
-        suspend fun runAction(action: WppAction, source: NativeAaHandshakeManager.ProtobufMessage?) {
+        suspend fun runAction(action: WppAction, source: ProtobufMessage?) {
             when (action) {
                 WppAction.SendVersionRequest -> {
                     // The same rule as the Bluetooth path: an endpoint outlives the connection that
@@ -440,7 +441,7 @@ class WppTcpServer(
             }
         }
 
-        suspend fun feed(event: WppEvent, source: NativeAaHandshakeManager.ProtobufMessage? = null) {
+        suspend fun feed(event: WppEvent, source: ProtobufMessage? = null) {
             val before = session.stage
             for (action in session.on(event)) runAction(action, source)
             if (session.stage != before) {
@@ -466,7 +467,7 @@ class WppTcpServer(
                 feed(WppEvent.TcpSessionUp)
                 continue
             }
-            var msg: NativeAaHandshakeManager.ProtobufMessage? = null
+            var msg: ProtobufMessage? = null
             if (readerClosed) {
                 delay(TICK_MS)
             } else {
@@ -529,7 +530,7 @@ class WppTcpServer(
      */
     private suspend fun holdOpen(
         output: OutputStream,
-        inbound: Channel<NativeAaHandshakeManager.ProtobufMessage>,
+        inbound: Channel<ProtobufMessage>,
         generation: Long
     ) {
         AppLog.i("WppTcpServer: holding the control channel open for the session")
@@ -569,22 +570,12 @@ class WppTcpServer(
     }
 
     private fun send(output: OutputStream, payload: ByteArray, type: Int) {
-        output.write(WppFraming.encodeFrame(payload, type))
-        output.flush()
+        WppFraming.writeFrame(output, payload, type)
         AppLog.i("WppTcpServer: [TX] wrote type $type (${payload.size} bytes)")
     }
 
-    private fun readFrame(input: DataInputStream): NativeAaHandshakeManager.ProtobufMessage {
-        val header = ByteArray(WppFraming.HEADER_SIZE)
-        input.readFully(header)
-        val size = WppFraming.decodePayloadSize(header)
-        val type = WppFraming.decodeType(header)
-        val payload = if (size > 0) ByteArray(size).also { input.readFully(it) } else ByteArray(0)
-        return NativeAaHandshakeManager.ProtobufMessage(type, payload)
-    }
-
     /** The status field of the types that carry one; null when absent or unparseable. */
-    private fun parseStatus(msg: NativeAaHandshakeManager.ProtobufMessage): Int? = try {
+    private fun parseStatus(msg: ProtobufMessage): Int? = try {
         when (msg.type) {
             WppMessageType.VERSION_RESPONSE ->
                 Wireless.WifiVersionResponse.parseFrom(msg.payload).status

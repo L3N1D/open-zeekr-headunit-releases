@@ -32,7 +32,7 @@ class DirectCarPlayActivity : BaseActivity(), TextureView.SurfaceTextureListener
     private lateinit var texture: TextureView
     private lateinit var panel: com.lenid.zoh.utils.ConnectionPanel
     private var homeConnectConsumed = false
-    private var pendingWireless = false
+    private lateinit var launchRequest: CarPlayLaunchRequest
     private var exitAnimationFinished = false
     private var scale = 1f
     private var left = 0f
@@ -40,12 +40,14 @@ class DirectCarPlayActivity : BaseActivity(), TextureView.SurfaceTextureListener
     private var acceptingTouch = false
     private var lastContacts = emptyList<AirPlayContact>()
     private val vpnConsent = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == RESULT_OK) connect(false)
-        else connectionView.setStatus(R.string.carplay_vpn_required)
+        val granted = result.resultCode == RESULT_OK
+        launchRequest.vpnResult(granted)
+        if (granted) continueConnect() else connectionView.setStatus(R.string.carplay_vpn_required)
     }
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        if (it.values.all { granted -> granted }) connect(pendingWireless)
-        else connectionView.setStatus(R.string.carplay_permissions_required)
+        val granted = it.isNotEmpty() && it.values.all { allowed -> allowed }
+        launchRequest.permissionsResult(granted)
+        if (granted) continueConnect() else connectionView.setStatus(R.string.carplay_permissions_required)
     }
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
@@ -58,14 +60,16 @@ class DirectCarPlayActivity : BaseActivity(), TextureView.SurfaceTextureListener
             refreshPresentation()
             if (!homeConnectConsumed && intent.getBooleanExtra(EXTRA_HOME_CONNECT, false)) {
                 homeConnectConsumed = true
-                if (service?.running != true) requestConnect(intent.getBooleanExtra(EXTRA_HOME_WIRELESS, false))
+                launchRequest.select(intent.getBooleanExtra(EXTRA_HOME_WIRELESS, false))
             }
+            continueConnect()
         }
         override fun onServiceDisconnected(name: ComponentName?) { service = null; collecting?.cancel() }
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         homeConnectConsumed = savedInstanceState?.getBoolean("homeConnectConsumed") ?: false
+        launchRequest = CarPlayLaunchRequest(savedInstanceState?.getString("carPlayLaunchRequest"))
         @Suppress("DEPRECATION")
         overridePendingTransition(0, 0)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -101,10 +105,16 @@ class DirectCarPlayActivity : BaseActivity(), TextureView.SurfaceTextureListener
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
     }
     private fun requestConnect(wireless: Boolean) {
-        if (service == null) return
+        launchRequest.select(wireless)
+        continueConnect()
+    }
+
+    private fun continueConnect() {
+        val owner = service
+        val wireless = launchRequest.takeIfBound(owner != null) ?: return
+        if (owner == null || owner.running) return
         if (App.provide(this).commManager.isBusy) { connectionView.setStatus(R.string.carplay_disconnect_aa); return }
         if (!CarPlayAuthentication.present(this)) { connectionView.setStatus(R.string.carplay_auth_missing); return }
-        pendingWireless = wireless
         val needed = mutableListOf(Manifest.permission.RECORD_AUDIO)
         if (wireless) {
             if (Build.VERSION.SDK_INT >= 31) needed += listOf(Manifest.permission.BLUETOOTH_CONNECT,
@@ -113,9 +123,14 @@ class DirectCarPlayActivity : BaseActivity(), TextureView.SurfaceTextureListener
             needed += Manifest.permission.ACCESS_FINE_LOCATION
         }
         val missing = needed.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
-        if (missing.isEmpty()) connect(wireless) else permissions.launch(missing.toTypedArray())
+        if (missing.isNotEmpty()) {
+            launchRequest.awaitPermissions(wireless)
+            permissions.launch(missing.toTypedArray())
+            return
+        }
+        connect(owner, wireless)
     }
-    private fun connect(wireless: Boolean) {
+    private fun connect(owner: DirectCarPlayService, wireless: Boolean) {
         if (App.provide(this).commManager.isBusy) { connectionView.setStatus(R.string.carplay_disconnect_aa); return }
         if (!wireless) {
             intent.getStringExtra(EXTRA_HOME_USB)?.let { selected ->
@@ -127,7 +142,11 @@ class DirectCarPlayActivity : BaseActivity(), TextureView.SurfaceTextureListener
                 }
             }
             val consent = android.net.VpnService.prepare(this)
-            if (consent != null) { vpnConsent.launch(consent); return }
+            if (consent != null) {
+                launchRequest.awaitVpn()
+                vpnConsent.launch(consent)
+                return
+            }
         }
         val manager = getSystemService(DisplayManager::class.java)
         val metrics = android.util.DisplayMetrics()
@@ -148,7 +167,7 @@ class DirectCarPlayActivity : BaseActivity(), TextureView.SurfaceTextureListener
             CarPlayViewport(1275, cardHeight),
             CarPlayViewport(1796, cardHeight),
             CarPlayViewport(texture.width.coerceAtLeast(1), texture.height.coerceAtLeast(1)))
-        service?.startSession(wireless, canvas, windows,
+        owner.startSession(wireless, canvas, windows,
             intent.getStringExtra(EXTRA_HOME_ADDRESS).takeIf { wireless })
         refreshPresentation()
     }
@@ -210,6 +229,7 @@ class DirectCarPlayActivity : BaseActivity(), TextureView.SurfaceTextureListener
     }
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean("homeConnectConsumed", homeConnectConsumed)
+        outState.putString("carPlayLaunchRequest", launchRequest.savedState)
         super.onSaveInstanceState(outState)
     }
     companion object {

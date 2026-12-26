@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dex_title">Samsung DeX</string>
+    <string name="dex_intro">Connect your Galaxy wirelessly to use its desktop on this screen. The head unit needs to advertise a Miracast display.</string>
+    <string name="dex_start">Start receiver</string>
+    <string name="dex_stop">Stop receiving</string>
+    <string name="dex_android">The DeX receiver requires Android 11 or later.</string>
+    <string name="dex_no_p2p">Wi-Fi Direct is unavailable on this device.</string>
+    <string name="dex_permission">Allow nearby Wi-Fi devices or location access to discover the phone.</string>
+    <string name="dex_location">Turn on location in Android settings for Wi-Fi Direct discovery.</string>
+    <string name="dex_busy">Another projection is connecting or active. Disconnect it before starting DeX.</string>
+    <string name="dex_wifi">Wi-Fi Direct is off. Check Wi-Fi on the head unit.</string>
+    <string name="dex_no_sink">Android does not report an active Miracast receiver. If the head unit has a wireless display mode, enable it and try again.</string>
+    <string name="dex_phone">On your Galaxy, open DeX, select the head unit and confirm the connection.</string>
+    <string name="dex_group">Waiting for the Wi-Fi Direct connection…</string>
+    <string name="dex_address">Waiting for the phone’s address on Wi-Fi Direct…</string>
+    <string name="dex_ambiguous">More than one display source is connected. Keep only the Galaxy in the Wi-Fi Direct group.</string>
+    <string name="dex_client_address">Android did not provide the phone’s address in this Wi-Fi Direct group. Reconnect from DeX on your phone.</string>
+    <string name="dex_channel">The Wi-Fi Direct connection was lost. Start the receiver again.</string>
+    <string name="dex_discovery_failed">Wi-Fi Direct discovery failed. Check Wi-Fi and try again.</string>
+    <string name="dex_connecting">Connecting to the Galaxy…</string>
+    <string name="dex_negotiating">Connected to the phone. Waiting for the first video frame…</string>
+    <string name="dex_closed">The phone ended the display session.</string>
+    <string name="dex_error">Unable to receive the display stream. Reconnect from DeX on your Galaxy.</string>
+    <string name="dex_protected">The phone requires protected video playback for this session.</string>
+    <string name="dex_playing">Receiving the Galaxy desktop.</string>
+    <string name="dex_resume">Show desktop</string>
+</resources>

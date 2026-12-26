@@ -8,7 +8,6 @@ import com.lenid.zoh.aap.AapSslContext
 import com.lenid.zoh.aap.AaPresentationSession
 import com.lenid.zoh.aap.AapTransport
 import com.lenid.zoh.aap.NarrowBandProfilePolicy
-import com.lenid.zoh.input.MediaKeyRoutingPolicy
 import com.lenid.zoh.decoder.audio.PlaybackFocusPolicy
 import com.lenid.zoh.utils.AppLog
 import com.lenid.zoh.utils.BluetoothHelper
@@ -199,11 +198,6 @@ class CommManager(
     private var _scope = newDisconnectScope()
 
     private fun newDisconnectScope() = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
-    /** Cached answer of the Bluetooth media probe used by media-key routing, and when it was taken. */
-    private var btMediaLinkCached: Boolean? = null
-    private var btMediaLinkCheckedAt: Long? = null
-    private val BT_MEDIA_LINK_CACHE_MS = 2_000L
 
     private val _connectionState = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected())
 
@@ -1269,7 +1263,9 @@ class CommManager(
     // send() overloads — fire-and-forget; silently dropped if not TransportStarted
     // -----------------------------------------------------------------------------------------
 
-    private val keyStates = mutableMapOf<Int, KeyDebouncePolicy.KeyState>()
+    private val keyDispatcher = ProjectionKeyDispatcher(context, settings) { code, pressed ->
+        _transport?.send(code, pressed)
+    }
 
     /**
      * Sends a key press or release event to the phone with remapping and de-duplication.
@@ -1284,101 +1280,9 @@ class CommManager(
      *                 a user's log readable.
      */
     fun sendKey(keyCode: Int, isPress: Boolean, downTime: Long? = null, source: String = "unknown") {
-        if (_connectionState.value !is ConnectionState.TransportStarted) {
-            return
+        if (_connectionState.value is ConnectionState.TransportStarted) {
+            keyDispatcher.sendKey(keyCode, isPress, downTime, source)
         }
-
-        // 1. Remapping (Physical -> Logical)
-        // Check if the physical keyCode is mapped to a logical action in settings.
-        // If not mapped, we use the original keyCode as the logical code.
-        var logicalCode = settings.keyCodes.entries.find { it.value == keyCode }?.key ?: keyCode
-
-        // 2. Proprietary Key Filtering
-        // If the key is proprietary (internal ID > 1000) and NOT mapped, we drop it.
-        // These keys are intended to be learned/mapped in the Keymap settings.
-        // Sending them directly to AA would result in KEYCODE_UNKNOWN.
-        if (keyCode >= 1000 && logicalCode == keyCode) {
-            AppLog.v("CommManager: Ignoring unmapped proprietary key $keyCode")
-            return
-        }
-
-        // [FIX] BMW/Rotary Enter remapping: Most AA apps expect DPAD_CENTER (23) for selection,
-        // but physical rotary knobs often send ENTER (66). Remap 66 -> 23 to ensure selection works.
-        if (logicalCode == KeyEvent.KEYCODE_ENTER) {
-            logicalCode = KeyEvent.KEYCODE_DPAD_CENTER
-        }
-
-        val isMedia = isMediaKey(logicalCode)
-
-        // 3. Routing: a media button the head unit's own Bluetooth side is already acting on must
-        // not be sent again, or one press performs the action twice. See MediaKeyRoutingPolicy.
-        // Only media keys can be held back, so nothing else pays for the Bluetooth probe.
-        if (isMedia) {
-            val routing = settings.mediaKeyRouting
-            if (source != "auto-resume" && !MediaKeyRoutingPolicy.shouldForward(routing, true, btMediaLinkForKeys())) {
-                AppLog.v("CommManager: Not sending media key $logicalCode to Android Auto " +
-                        "(routing=$routing, src=$source)")
-                return
-            }
-        }
-
-        // 4. De-duplication: one press reaches us from several delivery paths at once.
-        val state = keyStates[logicalCode] ?: KeyDebouncePolicy.KeyState()
-        val decision = KeyDebouncePolicy.decide(
-            state = state,
-            isPress = isPress,
-            downTime = downTime,
-            isMediaKey = isMedia,
-            now = SystemClock.elapsedRealtime()
-        )
-        keyStates[logicalCode] = decision.state
-
-        if (!decision.forward) {
-            AppLog.v("CommManager: Dropping key $logicalCode (isPress=$isPress, src=$source) - ${decision.dropReason}")
-            return
-        }
-
-        if (decision.releaseFirst) {
-            AppLog.i("CommManager: Key $logicalCode was still held from an earlier press with no release - releasing it first")
-            _transport?.send(logicalCode, false)
-        }
-
-        AppLog.i("CommManager: TX Key -> AA=$logicalCode (isPress=$isPress) src=$source")
-        _transport?.send(logicalCode, isPress)
-    }
-
-    /**
-     * Whether a Bluetooth media link is up, for [MediaKeyRoutingPolicy]. Null when the adapter would
-     * not say.
-     *
-     * Cached briefly rather than probed per press: `getProfileConnectionState` is a binder call and
-     * this runs on the main thread, from the projection activity's key dispatch. The window is short
-     * enough that toggling media audio on the phone's Bluetooth entry takes effect without
-     * reconnecting, which is how this gets tested.
-     */
-    private fun btMediaLinkForKeys(): Boolean? {
-        val now = SystemClock.elapsedRealtime()
-        // Nullable rather than a zero stamp: a head unit that starts projecting seconds after boot
-        // has an elapsedRealtime small enough to look like a fresh cache entry.
-        btMediaLinkCheckedAt?.let { if (now - it < BT_MEDIA_LINK_CACHE_MS) return btMediaLinkCached }
-        btMediaLinkCheckedAt = now
-        val state = BluetoothHelper.a2dpMediaLinkState(context)
-        if (state != btMediaLinkCached) {
-            AppLog.i("CommManager: Bluetooth media link state for key routing: $state")
-            btMediaLinkCached = state
-        }
-        return state
-    }
-
-    private fun isMediaKey(code: Int): Boolean {
-        return code == KeyEvent.KEYCODE_MEDIA_NEXT ||
-               code == KeyEvent.KEYCODE_MEDIA_PREVIOUS ||
-               code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE ||
-               code == KeyEvent.KEYCODE_MEDIA_PLAY ||
-               code == KeyEvent.KEYCODE_MEDIA_PAUSE ||
-               code == KeyEvent.KEYCODE_MEDIA_STOP ||
-               code == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD ||
-               code == KeyEvent.KEYCODE_MEDIA_REWIND
     }
 
     /**
@@ -1673,9 +1577,7 @@ class CommManager(
             Triple(transport, connection, session)
         }
         settleSessionClaim(formed = false)
-        keyStates.clear()
-        btMediaLinkCached = null
-        btMediaLinkCheckedAt = null
+        keyDispatcher.reset()
         // Counts frames over the whole session rather than reading lastFrameRenderedMs, which the
         // decoder zeroes every time the projection surface goes away — leaving projection before
         // disconnecting is normal, and would otherwise make every such session look starved.

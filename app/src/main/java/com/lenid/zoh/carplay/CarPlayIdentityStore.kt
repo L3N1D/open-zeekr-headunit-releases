@@ -36,8 +36,12 @@ internal class CarPlayIdentityStore(context: Context) {
         loading = false
         return result
     }
-    @Synchronized fun lockdown(): com.shilapi.xcertplay.transport.LockdownPairRecord? {
-        val r = data.optJSONObject("lockdown") ?: return null
+    @Synchronized fun lockdown(deviceKey: ByteArray?): com.shilapi.xcertplay.transport.LockdownPairRecord? {
+        val latest = data.optJSONObject("lockdown")
+        val r = (if (deviceKey == null) latest else {
+            val key = encode(deviceKey)
+            data.optJSONObject("pairedPhones")?.optJSONObject(key) ?: latest?.takeIf { it.optString("devicePublic") == key }
+        }) ?: return null
         return com.shilapi.xcertplay.transport.LockdownPairRecord.restore(
             hostId = r.getString("hostId"), systemBuid = r.getString("systemBuid"), wifiMacAddress = r.getString("wifiMac"),
             devicePublicKeyPem = decode(r.getString("devicePublic")), deviceCertificatePem = decode(r.getString("deviceCert")),
@@ -45,11 +49,19 @@ internal class CarPlayIdentityStore(context: Context) {
             rootPrivateKeyPem = decode(r.getString("rootPrivate")), rootCertificatePem = decode(r.getString("rootCert")))
     }
     @Synchronized fun saveLockdown(r: com.shilapi.xcertplay.transport.LockdownPairRecord) {
+        val records = data.optJSONObject("pairedPhones") ?: JSONObject().also { data.put("pairedPhones", it) }
+        data.optJSONObject("lockdown")?.let { records.put(it.getString("devicePublic"), it) }
         data.put("lockdown", JSONObject().put("hostId", r.hostId).put("systemBuid", r.systemBuid).put("wifiMac", r.wifiMacAddress)
             .put("devicePublic", encode(r.devicePublicKeyPem)).put("deviceCert", encode(r.deviceCertificatePem))
             .put("hostPrivate", encode(r.hostPrivateKeyPem)).put("hostCert", encode(r.hostCertificatePem))
             .put("rootPrivate", encode(r.rootPrivateKeyPem)).put("rootCert", encode(r.rootCertificatePem)))
+        records.put(encode(r.devicePublicKeyPem), data.getJSONObject("lockdown"))
         save()
     }
-    @Synchronized fun clearLockdown() { data.remove("lockdown"); save() }
+    @Synchronized fun clearLockdown(deviceKey: ByteArray) {
+        val key = encode(deviceKey)
+        data.optJSONObject("pairedPhones")?.remove(key)
+        if (data.optJSONObject("lockdown")?.optString("devicePublic") == key) data.remove("lockdown")
+        save()
+    }
 }

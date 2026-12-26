@@ -541,9 +541,15 @@ internal class ServiceDiscoveryResponse(context: Context, audioConfig: AudioSess
                 // signal as the main screen, which follows the head unit's theme. A fixed dark here
                 // kept it from switching, and Yandex drew its day map regardless.
                 .setUiTheme(0)
+                .apply {
+                    if (shape.hideNativeTurnCard) unknownFields = com.google.protobuf.UnknownFieldSet.newBuilder()
+                        .addField(5, varint(5)).build()
+                }
                 .build()
             val video = Control.Service.MediaSinkService.VideoConfiguration.newBuilder().apply {
-                codecResolution = Control.Service.MediaSinkService.VideoConfiguration.VideoCodecResolutionType._800x480
+                codecResolution = if (shape.codecWidth == 1920)
+                    Control.Service.MediaSinkService.VideoConfiguration.VideoCodecResolutionType._1920x1080
+                else Control.Service.MediaSinkService.VideoConfiguration.VideoCodecResolutionType._800x480
                 frameRate = Control.Service.MediaSinkService.VideoConfiguration.VideoFrameRateType._30
                 setMarginWidth(shape.marginWidth)
                 setMarginHeight(shape.marginHeight)
@@ -574,7 +580,7 @@ internal class ServiceDiscoveryResponse(context: Context, audioConfig: AudioSess
                     .build()
             }.build()
             AppLog.i("[ServiceDiscovery] Announcing a cluster display: video on channel ${Channel.ID_CLU} " +
-                "(${cv.WIDTH}x${cv.HEIGHT}@30, content ${shape.contentWidth}x${shape.contentHeight}${if (shape.round) ", round" else ""}, density ${shape.density}, dark), input on channel ${Channel.ID_CLU_INP}, display_id ${cv.DISPLAY_ID}")
+                "(${shape.codecWidth}x${shape.codecHeight}@30, content ${shape.contentWidth}x${shape.contentHeight}${if (shape.round) ", round" else ""}, density ${shape.density}, dark), input on channel ${Channel.ID_CLU_INP}, display_id ${cv.DISPLAY_ID}")
             return listOf(
                 Control.Service.newBuilder().setId(Channel.ID_CLU).setMediaSinkService(sink).build(),
                 Control.Service.newBuilder().setId(Channel.ID_CLU_INP).setInputSourceService(input).build(),

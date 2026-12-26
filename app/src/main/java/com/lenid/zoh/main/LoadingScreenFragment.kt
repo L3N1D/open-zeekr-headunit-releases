@@ -1,7 +1,7 @@
 package com.lenid.zoh.main
 
 import android.animation.ObjectAnimator
-import android.animation.PropertyValuesHolder
+import com.lenid.zoh.view.LoadingMediaLayout
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Bundle
@@ -322,16 +322,7 @@ class LoadingScreenFragment : Fragment() {
                     if (keepRatio) {
                         previewImage?.let { imageView ->
                             previewKenBurnsAnimator?.cancel()
-                            val anim = ObjectAnimator.ofPropertyValuesHolder(
-                                imageView,
-                                PropertyValuesHolder.ofFloat("scaleX", 1.0f, 1.05f),
-                                PropertyValuesHolder.ofFloat("scaleY", 1.0f, 1.05f)
-                            ).apply {
-                                duration = 8000
-                                repeatMode = ObjectAnimator.REVERSE
-                                repeatCount = ObjectAnimator.INFINITE
-                                start()
-                            }
+                            val anim = LoadingMediaLayout.startImageZoom(imageView)
                             previewKenBurnsAnimator = anim
                         }
                     }
@@ -658,16 +649,7 @@ class LoadingScreenFragment : Fragment() {
                 } else {
                     Glide.with(this).load(file).into(fullscreenImage!!)
                     // Ken Burns for static images
-                    val anim = ObjectAnimator.ofPropertyValuesHolder(
-                        fullscreenImage!!,
-                        PropertyValuesHolder.ofFloat("scaleX", 1.0f, 1.05f),
-                        PropertyValuesHolder.ofFloat("scaleY", 1.0f, 1.05f)
-                    ).apply {
-                        duration = 8000
-                        repeatMode = ObjectAnimator.REVERSE
-                        repeatCount = ObjectAnimator.INFINITE
-                        start()
-                    }
+                    val anim = LoadingMediaLayout.startImageZoom(fullscreenImage!!)
                     fullscreenImage?.tag = anim
                 }
                 fullscreenOverlay?.post { applyFullscreenScale() }
@@ -743,108 +725,47 @@ class LoadingScreenFragment : Fragment() {
     private fun applyPreviewScale() {
         val area = previewArea ?: return
         val scale = settings.loadingScreenScalePercent / 100f
-        val cw = area.width
-        val ch = area.height
-        if (cw <= 0 || ch <= 0) return
-
-        previewImage?.let { iv ->
-            val lp = iv.layoutParams as? FrameLayout.LayoutParams
-            if (lp != null) {
-                lp.width = (cw * scale).toInt()
-                lp.height = (ch * scale).toInt()
-                lp.gravity = android.view.Gravity.CENTER
-                iv.layoutParams = lp
-            }
-        }
-
-        previewSurfaceView?.let { sv ->
-            val lp = sv.layoutParams as? FrameLayout.LayoutParams
-            if (lp != null) {
-                val mp = previewMediaPlayer
-                val keepRatio = settings.loadingScreenKeepAspectRatio
-                if (keepRatio && mp != null) {
-                    try {
-                        val vw = mp.videoWidth
-                        val vh = mp.videoHeight
-                        if (vw > 0 && vh > 0) {
-                            val videoRatio = vw.toFloat() / vh
-                            val containerRatio = cw.toFloat() / ch
-                            val baseWidth: Int
-                            val baseHeight: Int
-                            if (videoRatio > containerRatio) {
-                                baseWidth = cw
-                                baseHeight = (cw / videoRatio).toInt()
-                            } else {
-                                baseHeight = ch
-                                baseWidth = (ch * videoRatio).toInt()
-                            }
-                            lp.width = (baseWidth * scale).toInt()
-                            lp.height = (baseHeight * scale).toInt()
-                        }
-                    } catch (_: Exception) {}
-                } else {
-                    lp.width = (cw * scale).toInt()
-                    lp.height = (ch * scale).toInt()
-                }
-                lp.gravity = android.view.Gravity.CENTER
-                sv.layoutParams = lp
-            }
-        }
+        val width = area.width
+        val height = area.height
+        if (width <= 0 || height <= 0) return
+        resizePreviewImage(previewImage, width, height, scale)
+        previewSurfaceView?.let { resizePreviewSurface(it, previewMediaPlayer, width, height, scale) }
     }
 
     private fun applyFullscreenScale() {
         val overlay = fullscreenOverlay ?: return
         val scale = settings.loadingScreenScalePercent / 100f
-        val cw = overlay.width
-        val ch = overlay.height
-        if (cw <= 0 || ch <= 0) return
-
-        fullscreenImage?.let { iv ->
-            val lp = iv.layoutParams as? FrameLayout.LayoutParams
-            if (lp != null) {
-                lp.width = (cw * scale).toInt()
-                lp.height = (ch * scale).toInt()
-                lp.gravity = android.view.Gravity.CENTER
-                iv.layoutParams = lp
-            }
-        }
-
+        val width = overlay.width
+        val height = overlay.height
+        if (width <= 0 || height <= 0) return
+        resizePreviewImage(fullscreenImage, width, height, scale)
         for (i in 0 until overlay.childCount) {
             val child = overlay.getChildAt(i)
-            if (child is SurfaceView) {
-                val lp = child.layoutParams as? FrameLayout.LayoutParams
-                if (lp != null) {
-                    val mp = fullscreenMediaPlayer
-                    val keepRatio = settings.loadingScreenKeepAspectRatio
-                    if (keepRatio && mp != null) {
-                        try {
-                            val vw = mp.videoWidth
-                            val vh = mp.videoHeight
-                            if (vw > 0 && vh > 0) {
-                                val videoRatio = vw.toFloat() / vh
-                                val containerRatio = cw.toFloat() / ch
-                                val baseWidth: Int
-                                val baseHeight: Int
-                                if (videoRatio > containerRatio) {
-                                    baseWidth = cw
-                                    baseHeight = (cw / videoRatio).toInt()
-                                } else {
-                                    baseHeight = ch
-                                    baseWidth = (ch * videoRatio).toInt()
-                                }
-                                lp.width = (baseWidth * scale).toInt()
-                                lp.height = (baseHeight * scale).toInt()
-                            }
-                        } catch (_: Exception) {}
-                    } else {
-                        lp.width = (cw * scale).toInt()
-                        lp.height = (ch * scale).toInt()
-                    }
-                    lp.gravity = android.view.Gravity.CENTER
-                    child.layoutParams = lp
-                }
-            }
+            if (child is SurfaceView) resizePreviewSurface(child, fullscreenMediaPlayer, width, height, scale)
         }
+    }
+
+    private fun resizePreviewImage(image: ImageView?, width: Int, height: Int, scale: Float) {
+        if (image == null) return
+        val params = image.layoutParams as? FrameLayout.LayoutParams ?: return
+        LoadingMediaLayout.center(image, params, LoadingMediaLayout.scaledSize(width, height, scale))
+    }
+
+    private fun resizePreviewSurface(surface: SurfaceView, player: MediaPlayer?, width: Int, height: Int, scale: Float) {
+        val params = surface.layoutParams as? FrameLayout.LayoutParams ?: return
+        val size = if (settings.loadingScreenKeepAspectRatio && player != null) {
+            try {
+                val vw = player.videoWidth
+                val vh = player.videoHeight
+                // Before preparation the video has no dimensions. Keep the current preview size.
+                if (vw > 0 && vh > 0) LoadingMediaLayout.scaledSize(width, height, scale, vw, vh) else null
+            } catch (_: Exception) {
+                null
+            }
+        } else {
+            LoadingMediaLayout.scaledSize(width, height, scale)
+        }
+        LoadingMediaLayout.center(surface, params, size)
     }
 
     private fun releaseMediaPlayers() {

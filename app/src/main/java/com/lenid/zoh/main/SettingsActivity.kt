@@ -10,7 +10,6 @@ import android.view.View
 import androidx.activity.enableEdgeToEdge
 import androidx.navigation.fragment.NavHostFragment
 import android.content.res.Configuration
-import android.os.Build
 import com.lenid.zoh.App
 import com.lenid.zoh.R
 import com.lenid.zoh.aap.AapService
@@ -85,17 +84,7 @@ class SettingsActivity : BaseActivity() {
     }
 
     override fun attachBaseContext(newBase: Context) {
-        val settings  = Settings(newBase)
-        val scale = settings.uiScaleSettingsPercent / 100.0f
-        if (scale != 1.0f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1) {
-            val cfg = Configuration(newBase.resources.configuration)
-            val metrics = newBase.resources.displayMetrics
-            cfg.densityDpi = (metrics.densityDpi * scale).toInt()
-            val ctx = newBase.createConfigurationContext(cfg)
-            super.attachBaseContext(ctx)
-        } else {
-            super.attachBaseContext(newBase)
-        }
+        super.attachBaseContext(newBase.withUiScale(Settings(newBase).uiScaleSettingsPercent))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

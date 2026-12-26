@@ -15,19 +15,38 @@ import com.lenid.zoh.utils.AppLog
  *  5 = attach a Surface for the cluster video stream ([ClusterVideo])
  *  6 = detach the cluster Surface
  *  7 = cluster status: replies 1 while the phone is streaming the cluster video, else 0
+ *  9 = reconnect active Android Auto using its existing transport (1 accepted, 0 offline, -1 throttled)
  *  8 = cluster shape: replies content width, content height, frame width, frame height as
  *      announced at connect (the phone draws inside, centred), or nothing before that
  */
 class HudMirrorService : Service() {
+    private var lastReconnect = -7000L
 
     private val binder = object : Binder() {
         override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
-            if (code !in 5..8) return super.onTransact(code, data, reply, flags)
+            if (code !in 5..9) return super.onTransact(code, data, reply, flags)
             if (!callerAllowed()) {
                 AppLog.w("HudMirrorService: refused uid ${getCallingUid()}")
                 return false
             }
             when (code) {
+                9 -> {
+                    // Same caller allowlist as surface attachment. Never starts a disconnected phone.
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    val accepted = synchronized(this@HudMirrorService) {
+                        val connected = com.lenid.zoh.App.provide(this@HudMirrorService).commManager.isConnected
+                        if (!connected) 0
+                        else if (now - lastReconnect < 7000L) -1
+                        else {
+                            lastReconnect = now
+                            androidx.core.content.ContextCompat.startForegroundService(this@HudMirrorService,
+                                Intent(this@HudMirrorService, com.lenid.zoh.aap.AapService::class.java)
+                                    .setAction(com.lenid.zoh.aap.AapService.ACTION_RECONNECT))
+                            1
+                        }
+                    }
+                    reply?.writeInt(accepted)
+                }
                 5 -> {
                     ClusterVideo.attachSurface(Surface.CREATOR.createFromParcel(data))
                     AppLog.i("HudMirrorService: cluster surface attached")
@@ -38,7 +57,7 @@ class HudMirrorService : Service() {
                     reply?.writeInt(w); reply?.writeInt(h); reply?.writeInt(w); reply?.writeInt(h)
                 } ?: ClusterVideo.announced?.let { s ->
                     reply?.writeInt(s.contentWidth); reply?.writeInt(s.contentHeight)
-                    reply?.writeInt(ClusterVideo.WIDTH); reply?.writeInt(ClusterVideo.HEIGHT)
+                    reply?.writeInt(s.codecWidth); reply?.writeInt(s.codecHeight)
                 }
             }
             return true

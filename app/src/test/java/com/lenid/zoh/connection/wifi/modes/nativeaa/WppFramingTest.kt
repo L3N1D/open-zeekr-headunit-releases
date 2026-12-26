@@ -1,5 +1,10 @@
 package com.lenid.zoh.connection.wifi.modes.nativeaa
 
+import com.lenid.zoh.connection.wifi.modes.nativeaa.NativeAaHandshakeManager.ProtobufMessage
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.EOFException
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -49,6 +54,40 @@ class WppFramingTest {
         val frame = WppFraming.encodeFrame(ByteArray(300) { 0x41 }, WppMessageType.INFO_RESPONSE)
         assertEquals(300, WppFraming.decodePayloadSize(frame))
         assertEquals(WppMessageType.INFO_RESPONSE, WppFraming.decodeType(frame))
+    }
+
+    @Test
+    fun `writer flushes each complete frame and reader preserves boundaries across short reads`() {
+        val output = object : ByteArrayOutputStream() {
+            val flushPositions = mutableListOf<Int>()
+            override fun flush() { flushPositions += size() }
+        }
+        val payload = ByteArray(300) { it.toByte() }
+        WppFraming.writeFrame(output, byteArrayOf(), 8)
+        WppFraming.writeFrame(output, payload, 0x1234)
+        assertEquals(listOf(4, 308), output.flushPositions)
+        val wire = object : ByteArrayInputStream(output.toByteArray()) {
+            override fun read(bytes: ByteArray, offset: Int, length: Int): Int =
+                super.read(bytes, offset, minOf(1, length))
+        }
+        val input = DataInputStream(wire)
+        val empty = ProtobufMessage.readFrom(input)
+        assertEquals(8, empty.type)
+        assertArrayEquals(byteArrayOf(), empty.payload)
+        val second = ProtobufMessage.readFrom(input)
+        assertEquals(0x1234, second.type)
+        assertArrayEquals(payload, second.payload)
+        assertEquals(-1, input.read())
+    }
+
+    @Test(expected = EOFException::class)
+    fun `reader propagates an incomplete header`() {
+        ProtobufMessage.readFrom(DataInputStream(byteArrayOf(0, 3, 0).inputStream()))
+    }
+
+    @Test(expected = EOFException::class)
+    fun `reader propagates an incomplete payload`() {
+        ProtobufMessage.readFrom(DataInputStream(byteArrayOf(0, 3, 0, 4, 1, 2).inputStream()))
     }
 
     @Test(expected = IllegalArgumentException::class)

@@ -562,20 +562,35 @@ class AapService : Service() {
      */
     private fun sendTrackToRouteMap(meta: MediaPlayback.MediaMetaData, session: AaPresentationSession) {
         routeMapDecodeJob?.cancel()
-        routeMapDecodeJob = serviceScope.launch(Dispatchers.Default) {
-            val bytes = if (meta.hasAlbumArt() && !meta.albumArt.isEmpty) meta.albumArt.toByteArray() else null
-            val bitmap = bytes?.let { decodeAlbumArt(it) }
-            if (!isActive) return@launch
-            withContext(Dispatchers.Main) {
-                if (isDestroying || !session.isActive || aaPresentationSession !== session) return@withContext
-                if (lastAaMediaMetadata !== meta) return@withContext
-                routeMapArt = bitmap
-                (routeMapTrack ?: RouteMapTrackBridge(this@AapService).also { routeMapTrack = it })
-                    .update(meta.song.orEmpty(), meta.artist.orEmpty(), meta.album.orEmpty(), bitmap,
-                        bitmap?.let { meta.albumArt.hashCode() })
-                mediaCenter?.track(meta.song.orEmpty(), meta.artist.orEmpty(), meta.album.orEmpty(),
-                    durationMs(meta), bitmap, bitmap?.let { meta.albumArt.hashCode() })
-            }
+        routeMapDecodeJob = decodeCurrentTrackArtwork(meta, session) { bitmap ->
+            routeMapArt = bitmap
+            publishTrackToVehicle(meta, bitmap)
+        }
+    }
+
+    private fun publishTrackToVehicle(meta: MediaPlayback.MediaMetaData, artwork: Bitmap?) {
+        val artworkId = artwork?.let { meta.albumArt.hashCode() }
+        val song = meta.song.orEmpty()
+        val artist = meta.artist.orEmpty()
+        val album = meta.album.orEmpty()
+        (routeMapTrack ?: RouteMapTrackBridge(this).also { routeMapTrack = it })
+            .update(song, artist, album, artwork, artworkId)
+        mediaCenter?.track(song, artist, album, durationMs(meta), artwork, artworkId)
+    }
+
+    /** Decode off the main thread; a completed job may publish only into its original track and session. */
+    private fun decodeCurrentTrackArtwork(
+        meta: MediaPlayback.MediaMetaData,
+        session: AaPresentationSession,
+        onDecoded: (Bitmap?) -> Unit,
+    ) = serviceScope.launch(Dispatchers.Default) {
+        val bytes = if (meta.hasAlbumArt() && !meta.albumArt.isEmpty) meta.albumArt.toByteArray() else null
+        val bitmap = bytes?.let { decodeAlbumArt(it) }
+        if (!isActive) return@launch
+        withContext(Dispatchers.Main) {
+            if (isDestroying || !session.isActive || aaPresentationSession !== session) return@withContext
+            if (lastAaMediaMetadata !== meta) return@withContext
+            onDecoded(bitmap)
         }
     }
 
@@ -603,31 +618,17 @@ class AapService : Service() {
         val session = aaPresentationSession ?: return
         if (!session.isActive) return
         mediaMetadataDecodeJob?.cancel()
-        mediaMetadataDecodeJob = serviceScope.launch(Dispatchers.Default) {
-            val bytes = if (meta.hasAlbumArt() && !meta.albumArt.isEmpty) meta.albumArt.toByteArray() else null
-            val bitmap = bytes?.let { decodeAlbumArt(it) }
-            if (!isActive) return@launch
-            withContext(Dispatchers.Main) {
-                if (isDestroying || !session.isActive || aaPresentationSession !== session) return@withContext
-                if (!shouldSyncAaMediaMetadata()) return@withContext
-                // Drop stale decode results if newer metadata arrived while we were decoding.
-                if (lastAaMediaMetadata !== meta) return@withContext
-                cachedAaAlbumArtBitmap = bitmap
-                applyAaMediaMetadataToSession(meta, bitmap)
-                updateMediaNotification(meta)
-                nowPlayingBroadcaster.metadataChanged(
-                    meta, lastAaPlaybackPositionMs, lastAaPlaybackIsPlaying ?: mediaSessionIsPlaying
-                )
-                (routeMapTrack ?: RouteMapTrackBridge(this@AapService).also { routeMapTrack = it })
-                    .update(meta.song.orEmpty(), meta.artist.orEmpty(), meta.album.orEmpty(), bitmap,
-                        bitmap?.let { meta.albumArt.hashCode() })
-                mediaCenter?.track(meta.song.orEmpty(), meta.artist.orEmpty(), meta.album.orEmpty(),
-                    durationMs(meta), bitmap, bitmap?.let { meta.albumArt.hashCode() })
-            }
+        mediaMetadataDecodeJob = decodeCurrentTrackArtwork(meta, session) { bitmap ->
+            if (!shouldSyncAaMediaMetadata()) return@decodeCurrentTrackArtwork
+            cachedAaAlbumArtBitmap = bitmap
+            applyAaMediaMetadataToSession(meta, bitmap)
+            updateMediaNotification(meta)
+            nowPlayingBroadcaster.metadataChanged(
+                meta, lastAaPlaybackPositionMs, lastAaPlaybackIsPlaying ?: mediaSessionIsPlaying
+            )
+            publishTrackToVehicle(meta, bitmap)
         }
     }
-
-
 
     private fun applyAaMediaMetadataToSession(meta: MediaPlayback.MediaMetaData, albumArt: Bitmap?) {
         if (!shouldSyncAaMediaMetadata()) return

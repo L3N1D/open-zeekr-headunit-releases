@@ -89,6 +89,13 @@ class IncomingCallerTest {
         bridge.close()
     }
 
+    @Test fun onlyAnsweredMatchingHfpCallCanStartClock() {
+        assertTrue(HandsFreeAnswerMonitor.matchesActive("123", "+1 23", 0))
+        for (state in 1..7) assertFalse(HandsFreeAnswerMonitor.matchesActive("123", "123", state))
+        assertFalse(HandsFreeAnswerMonitor.matchesActive("123", "456", 0))
+        assertFalse(HandsFreeAnswerMonitor.matchesActive("", null, 0))
+    }
+
     @Test fun silentPhoneKeepsTimeUntilHangup() {
         var now = 50000L
         var pending: Runnable? = null

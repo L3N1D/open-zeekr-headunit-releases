@@ -2585,7 +2585,7 @@ class NativeAaHandshakeManager(
             // still unreclaimable on such a stack; consecutiveHandshakeFailures bounds that.
             readerJob = scope.launch(Dispatchers.IO + CoroutineName("NativeAa-Reader-$peerAddress")) {
                 try {
-                    while (isActive) inbound.send(readProtobuf(input))
+                    while (isActive) inbound.send(ProtobufMessage.readFrom(input))
                 } catch (e: Exception) {
                     AppLog.d("NativeAA: Bluetooth reader ended: ${e.message}")
                 } finally {
@@ -3363,28 +3363,26 @@ class NativeAaHandshakeManager(
     }
 
     private fun sendProtobuf(output: OutputStream, data: ByteArray, type: Int) {
-        output.write(WppFraming.encodeFrame(data, type))
-        output.flush()
+        WppFraming.writeFrame(output, data, type)
         // Not "successfully delivered": write() and flush() returned, nothing more. A stack that
         // accepts the write and puts nothing on the air logs every send exactly like this, so the
         // old wording made a dead radio read as a textbook handshake. Proof is the phone's reply.
         AppLog.i("NativeAA: [TX] Wrote TYPE $type (size ${data.size}) to Bluetooth (write() returned; delivery unconfirmed)")
     }
 
-    private fun readProtobuf(input: DataInputStream): ProtobufMessage {
-        val header = ByteArray(WppFraming.HEADER_SIZE)
-        input.readFully(header)
-        val size = WppFraming.decodePayloadSize(header)
-        val type = WppFraming.decodeType(header)
-        val payload = if (size > 0) {
-            val p = ByteArray(size)
-            input.readFully(p)
-            p
-        } else ByteArray(0)
-        return ProtobufMessage(type, payload)
+    data class ProtobufMessage(val type: Int, val payload: ByteArray) {
+        companion object {
+            internal fun readFrom(input: DataInputStream): ProtobufMessage {
+                val header = ByteArray(WppFraming.HEADER_SIZE)
+                input.readFully(header)
+                val size = WppFraming.decodePayloadSize(header)
+                val type = WppFraming.decodeType(header)
+                val payload = ByteArray(size)
+                if (size > 0) input.readFully(payload)
+                return ProtobufMessage(type, payload)
+            }
+        }
     }
-
-    data class ProtobufMessage(val type: Int, val payload: ByteArray)
 
     /**
      * A session is up, so the wake-up loop has nothing left to do.

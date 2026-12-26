@@ -13,12 +13,8 @@ import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
-import android.graphics.BitmapFactory
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
-import android.media.MediaMetadata
-import android.media.session.MediaSession
-import android.media.session.PlaybackState
 import android.os.Binder
 import android.os.Build
 import android.os.Handler
@@ -59,7 +55,7 @@ class DongleService : Service() {
 
     private val main = Handler(Looper.getMainLooper())
     private lateinit var usb: UsbManager
-    private lateinit var session: MediaSession
+    private lateinit var mediaSession: DongleMediaSession
     private lateinit var settings: DongleSettings
     @Volatile private var dongle: DongleSession? = null
     @Volatile private var audio: DongleAudio? = null
@@ -97,7 +93,7 @@ class DongleService : Service() {
         usb = getSystemService(USB_SERVICE) as UsbManager
         settings = DongleSettings(this)
         startForegroundNotification()
-        setupMediaSession()
+        mediaSession = DongleMediaSession(this, main) { command(it) }
         val f = IntentFilter().apply {
             addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
             addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
@@ -129,7 +125,7 @@ class DongleService : Service() {
         getSharedPreferences(DongleSettings.PREFS, MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(prefListener)
         dongle?.close()
         video.release()
-        session.release()
+        mediaSession.release()
         connector.shutdown()
         mutableState.value = State()
         info.clear()
@@ -279,7 +275,7 @@ class DongleService : Service() {
                 val text = DongleProtocol.commandText(DongleVideo.le(p, 0))
                 if (text != 0 && !phoneConnected) setStatus(getString(text), false)
             }
-            DongleProtocol.MEDIA_DATA -> onMediaData(p)
+            DongleProtocol.MEDIA_DATA -> mediaSession.onPacket(p)
             DongleProtocol.SOFTWARE_VERSION -> putInfo(R.string.dongle_info_firmware, text(p))
             DongleProtocol.BT_NAME -> putInfo(R.string.dongle_info_bt_name, text(p))
             DongleProtocol.WIFI_NAME -> putInfo(R.string.dongle_info_wifi_name, text(p))
@@ -288,9 +284,6 @@ class DongleService : Service() {
             DongleProtocol.BOX_SETTINGS -> onBoxInfo(p)
         }
     }
-
-    // The dongle sends partial updates (often just MediaSongPlayTime), so merge them into what we have.
-    private val metadata = MediaMetadata.Builder()
 
     private fun text(p: ByteArray) = String(p).trimEnd('\u0000', '\n').trim()
 
@@ -312,30 +305,6 @@ class DongleService : Service() {
         if (j.has("cpuTemp")) putInfo(R.string.dongle_info_temp, "${j.optInt("cpuTemp")} °C")
     }
 
-    private fun onMediaData(p: ByteArray) {
-        if (p.size < 5) return
-        when (DongleVideo.le(p, 0)) {
-            1 -> {
-                val j = try { JSONObject(String(p, 4, p.size - 4).trimEnd('\u0000')) } catch (_: Exception) { return }
-                if (!j.has("MediaSongName") && !j.has("MediaArtistName") && !j.has("MediaAlbumName")) return
-                main.post {
-                    j.optString("MediaSongName").let { metadata.putString(MediaMetadata.METADATA_KEY_TITLE, it) }
-                    j.optString("MediaArtistName").let { metadata.putString(MediaMetadata.METADATA_KEY_ARTIST, it) }
-                    j.optString("MediaAlbumName").let { metadata.putString(MediaMetadata.METADATA_KEY_ALBUM, it) }
-                    if (j.has("MediaSongDuration")) metadata.putLong(MediaMetadata.METADATA_KEY_DURATION, j.optLong("MediaSongDuration"))
-                    session.setMetadata(metadata.build())
-                }
-            }
-            2 -> {
-                val art = BitmapFactory.decodeByteArray(p, 4, p.size - 4) ?: return
-                main.post {
-                    metadata.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, art)
-                    session.setMetadata(metadata.build())
-                }
-            }
-        }
-    }
-
     private fun setStatus(text: String, connected: Boolean, waitingOnDriver: Boolean = false) {
         main.post {
             if (text == status && connected == phoneConnected) return@post
@@ -355,22 +324,6 @@ class DongleService : Service() {
                 else -> main.post { if (dongle == null) tryConnect() }
             }
         }
-    }
-
-    private fun setupMediaSession() {
-        session = MediaSession(this, "Dongle")
-        session.setCallback(object : MediaSession.Callback() {
-            override fun onPlay() { command(DongleProtocol.CMD_PLAY) }
-            override fun onPause() { command(DongleProtocol.CMD_PAUSE) }
-            override fun onSkipToNext() { command(DongleProtocol.CMD_NEXT) }
-            override fun onSkipToPrevious() { command(DongleProtocol.CMD_PREV) }
-            override fun onStop() { command(DongleProtocol.CMD_PAUSE) }
-        })
-        session.setPlaybackState(PlaybackState.Builder()
-            .setActions(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or
-                PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS)
-            .setState(PlaybackState.STATE_PLAYING, 0, 1f).build())
-        session.isActive = true
     }
 
     private fun startForegroundNotification() {

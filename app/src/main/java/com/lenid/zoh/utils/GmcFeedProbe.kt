@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 
 /**
  * TEMPORARY diagnostic: logs every extra of the broadcasts the GMC mod uses to feed the HUD and
@@ -30,6 +31,6 @@ internal object GmcFeedProbe {
             }
         }
         val filter = IntentFilter().apply { ACTIONS.forEach { addAction(it) } }
-        context.registerReceiver(receiver, filter)
+        ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
     }
 }

@@ -1090,7 +1090,10 @@ class AapTransport(
                 SystemClock.sleep(500)
             }
 
-            val version = Messages.versionRequest
+            // UI feature field 5 is ignored by current phones below a requested GAL 4.3.
+            // Keep the existing handshake unless the companion explicitly requests native hiding.
+            val nativeHide = com.lenid.zoh.mirror.ClusterVideo.wanted(context)?.hideNativeTurnCard == true
+            val version = if (nativeHide) Messages.versionRequest(4, 3) else Messages.versionRequest
             var ret = -1
             var attempt = 0
             var received = false

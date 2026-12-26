@@ -7,9 +7,6 @@ import android.app.*
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.*
-import android.view.KeyEvent
-import com.lenid.zoh.aap.decodeAlbumArt
-import com.lenid.zoh.aap.MediaCenterBridge
 import com.lenid.zoh.mirror.ClusterVideo
 import com.lenid.zoh.utils.Settings
 import android.view.Surface
@@ -49,65 +46,14 @@ class DirectCarPlayService : Service() {
     val running get() = starting || controller != null
     val connected get() = session != null
 
-    private var widget: MediaCenterBridge? = null
-    private var displayedTrack: com.shilapi.xcertplay.media.CarPlayNowPlaying? = null
-    private var artworkJob: Job? = null
-    private var displayedArtwork: ByteArray? = null
+    private val mediaWidget = CarPlayMediaWidget(this, scope) { owner -> controller === owner && connected }
     private var clusterSurface: Surface? = null
     private val widgetPreference = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == Settings.KEY_MEDIA_WIDGET_TARGET) updateWidget()
     }
 
     private fun updateWidget() {
-        val owner = controller
-        if (session == null || owner == null || App.provide(this).settings.mediaWidgetTarget != Settings.MEDIA_WIDGET_DIRECT) {
-            widget?.stop()
-            widget = null
-            displayedTrack = null
-            displayedArtwork = null
-            artworkJob?.cancel()
-            return
-        }
-        if (widget == null) {
-            if (!MediaCenterBridge.isAvailable(this)) return
-            widget = MediaCenterBridge(this, MediaCenterBridge.SOURCE_TYPE_CARPLAY) { key ->
-                val code = ModuleFunction.MEDIA_BUTTON.evaluate(key)
-                val button = when (code) {
-                    0 -> return@MediaCenterBridge
-                    1 -> CarPlayMediaButton.PLAY
-                    2 -> CarPlayMediaButton.PAUSE
-                    3 -> CarPlayMediaButton.NEXT
-                    4 -> CarPlayMediaButton.PREVIOUS
-                    else -> when (key) {
-                        KeyEvent.KEYCODE_MEDIA_PLAY -> CarPlayMediaButton.PLAY
-                        KeyEvent.KEYCODE_MEDIA_PAUSE -> CarPlayMediaButton.PAUSE
-                        KeyEvent.KEYCODE_MEDIA_NEXT -> CarPlayMediaButton.NEXT
-                        KeyEvent.KEYCODE_MEDIA_PREVIOUS -> CarPlayMediaButton.PREVIOUS
-                        else -> return@MediaCenterBridge
-                    }
-                }
-                if (controller === owner && connected) owner.sendMediaButton(button)
-            }.also { it.start() }
-        }
-        val media = owner.nowPlayingSnapshot()
-        val track = media.copy(playing = false, elapsedMillis = null)
-        val artwork = owner.matchingArtworkSnapshot(media.artworkTransferId)?.bytes
-        if (track != displayedTrack || artwork !== displayedArtwork) {
-            displayedTrack = track
-            displayedArtwork = artwork
-            artworkJob?.cancel()
-            val target = widget ?: return
-            target.track(track.title.orEmpty(), track.artist.orEmpty(), track.album.orEmpty(),
-                track.durationMillis ?: 0L, null, null)
-            if (artwork != null) artworkJob = scope.launch {
-                val cover = withContext(Dispatchers.Default) { decodeAlbumArt(artwork) }
-                if (cover != null && widget === target && displayedArtwork === artwork) {
-                    target.track(track.title.orEmpty(), track.artist.orEmpty(), track.album.orEmpty(),
-                        track.durationMillis ?: 0L, cover, artwork.contentHashCode())
-                }
-            }
-        }
-        widget?.playState(media.playing, media.elapsedMillis ?: 0L)
+        mediaWidget.update(controller.takeIf { connected })
     }
 
     private fun updateClusterSurface() {
@@ -178,7 +124,7 @@ class DirectCarPlayService : Service() {
             mutableStatus.value = getString(R.string.carplay_disconnect_aa); return
         }
         val identityDir = File(noBackupFilesDir, LocalMfiAuthenticationClient.DIRECTORY)
-        if (!File(identityDir, "identity.pk8").isFile || !File(identityDir, "certificate.p7b").isFile) {
+        if (!CarPlayAuthentication.present(this)) {
             mutableStatus.value = getString(R.string.carplay_auth_missing); return
         }
         lease = ConnectionArbiter.reserveExternal { App.provide(this).commManager.isBusy }
@@ -270,8 +216,13 @@ class DirectCarPlayService : Service() {
                     }, CarPlayMediaEngine(renderer, microphoneEnabled = true), reportStatus = { state ->
                         if (attempt == generation) {
                             CarPlayDiagnostics.record(state)
-                            mutableStatus.value = getString(if (session != null && state !is CarPlayStatus.Failed)
+                            val message = getString(if (session != null && state !is CarPlayStatus.Failed)
                                 R.string.carplay_connected else CarPlayDiagnostics.message(state))
+                            if (!wireless && session == null && state is CarPlayStatus.Failed) {
+                                finishSession(message)
+                            } else {
+                                mutableStatus.value = message
+                            }
                         }
                     }, loadPairRecord = store::lockdown, savePairRecord = store::saveLockdown,
                     clearPairRecord = store::clearLockdown, connectionAction = { ModuleFunction.CONNECT_ACTION.evaluate(it) })
@@ -303,7 +254,9 @@ class DirectCarPlayService : Service() {
     fun themeChanged(isNight: Boolean) { night = isNight; val active = session
         scope.launch(Dispatchers.IO) { active?.setNightMode(isNight) }
     }
-    fun stopSession() {
+    fun stopSession() = finishSession(null)
+
+    private fun finishSession(failureMessage: String?) {
         reconnectTimeout?.cancel()
         reconnectTimeout = null
         reconnectGeneration = null
@@ -313,10 +266,17 @@ class DirectCarPlayService : Service() {
         controller = null; sink = null; session = null; areaIndex = 0
         clusterSurface = null
         updateWidget()
-        closeTransport(oldController, oldSink)
+        val stoppedGeneration = generation
+        starting = failureMessage != null
+        closeTransport(oldController, oldSink) {
+            if (failureMessage != null && generation == stoppedGeneration) {
+                starting = false
+                mutableStatus.value = failureMessage
+            }
+        }
         stopForeground(true)
         stopSelf()
-        mutableStatus.value = getString(R.string.carplay_ready)
+        if (failureMessage == null) mutableStatus.value = getString(R.string.carplay_ready)
     }
     override fun onDestroy() {
         val oldController = controller; val oldSink = sink
@@ -330,7 +290,7 @@ class DirectCarPlayService : Service() {
         getSharedPreferences("settings", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(widgetPreference)
         super.onDestroy()
     }
-    private fun closeTransport(oldController: CarPlayController?, oldSink: AndroidMediaSink?) {
+    private fun closeTransport(oldController: CarPlayController?, oldSink: AndroidMediaSink?, onReleased: (() -> Unit)? = null) {
         val oldLease = lease; lease = null
         oldController?.close()
         Thread {
@@ -338,7 +298,10 @@ class DirectCarPlayService : Service() {
             while (oldController != null && !oldController.awaitClosed(1000)) {
                 if (Thread.currentThread().isInterrupted) return@Thread
             }
-            try { oldSink?.close() } finally { oldLease?.let(ConnectionArbiter::releaseExternal) }
+            try { oldSink?.close() } finally {
+                oldLease?.let(ConnectionArbiter::releaseExternal)
+                if (onReleased != null) scope.launch { onReleased() }
+            }
         }.apply { isDaemon = true; name = "CarPlay teardown" }.start()
     }
     private fun foreground() {

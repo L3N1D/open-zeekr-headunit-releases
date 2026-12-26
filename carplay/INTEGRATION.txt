@@ -13,9 +13,9 @@ CarPlay is starting/running/tearing down. It cannot displace an AA session or an
 existing AA attempt. AA discovery resumes only after CarPlay transport teardown.
 There is no automatic boot start and no vehicle-specific BYD control is enabled.
 
-Authentication is not bundled. The user imports an accessory identity ZIP with
-identity.pk8 and certificate.p7b (optionally under offline-mfi/). The local MFi
-loader checks that the EC key matches the certificate. Authentication and pairing
+The GitHub APK excludes private accessory credentials. An existing imported
+identity takes precedence. An identity ZIP can be imported manually.
+The local MFi loader checks that the EC key matches the certificate. Authentication and pairing
 records live in app-private noBackupFilesDir, separately from AA preferences.
 USB requires user consent for the app-scoped local NCM VPN. Wireless uses Android
 Bluetooth/Wi-Fi APIs, and requires compatible hardware plus runtime permissions.
@@ -25,8 +25,8 @@ Verification limits:
 - A DiPlay 0.2.22 experimental identity was subsequently supplied locally at the
   user's request. On emulator-5554 the local MFi loader accepted the key/certificate,
   wired discovery reached WaitingForIphone, and shutdown completed normally.
-  No real iPhone or head unit was available. The identity is not bundled in APKs;
-  the local test archive is under ignored backups/carplay-auth/.
+  No real iPhone or head unit was available. The local test archive is under
+  ignored backups/carplay-auth/.
 - Live audio, microphone, touch coordinates and viewArea updates need device tests.
 - Embedding the CarPlay screen through the launcher's existing AA card entry path
   remains a separate integration step; no AA launcher routing was replaced here.

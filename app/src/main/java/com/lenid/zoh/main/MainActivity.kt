@@ -1,8 +1,8 @@
 package com.lenid.zoh.main
 
+import com.lenid.zoh.view.LoadingMediaLayout
 import android.Manifest
 import android.animation.ObjectAnimator
-import android.animation.PropertyValuesHolder
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -16,7 +16,6 @@ import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.View
-import android.widget.FrameLayout
 import android.widget.TextView
 import android.widget.ImageView
 import android.widget.Toast
@@ -135,17 +134,7 @@ class MainActivity : BaseActivity() {
     }
 
     override fun attachBaseContext(newBase: Context) {
-        val settings  = Settings(newBase)
-        val scale = settings.uiScaleHomePercent / 100.0f
-        if (scale != 1.0f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1) {
-            val cfg = Configuration(newBase.resources.configuration)
-            val metrics = newBase.resources.displayMetrics
-            cfg.densityDpi = (metrics.densityDpi * scale).toInt()
-            val ctx = newBase.createConfigurationContext(cfg)
-            super.attachBaseContext(ctx)
-        } else {
-            super.attachBaseContext(newBase)
-        }
+        super.attachBaseContext(newBase.withUiScale(Settings(newBase).uiScaleHomePercent))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -883,24 +872,7 @@ class MainActivity : BaseActivity() {
         val scalePercent = settings.loadingScreenScalePercent
         val scale = scalePercent / 100f
 
-        val ov = overlay
-        val img = customImage
-        if (ov != null && img != null) {
-            ov.post {
-                val cw = ov.width
-                val ch = ov.height
-                if (cw > 0 && ch > 0) {
-                    val lp = img.layoutParams as? FrameLayout.LayoutParams
-                    if (lp != null) {
-                        lp.width = (cw * scale).toInt()
-                        lp.height = (ch * scale).toInt()
-                        lp.gravity = android.view.Gravity.CENTER
-                        img.layoutParams = lp
-                    }
-                }
-            }
-        }
-        customImage?.scaleType = if (keepRatio) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.FIT_XY
+        LoadingMediaLayout.prepareImage(overlay, customImage, scale, keepRatio)
 
         try {
             when (mediaType) {
@@ -911,16 +883,7 @@ class MainActivity : BaseActivity() {
                         Glide.with(this).load(file).into(customImage)
                         if (keepRatio) {
                             autoConnectKenBurnsAnim?.cancel()
-                            val scaleAnim = ObjectAnimator.ofPropertyValuesHolder(
-                                customImage,
-                                PropertyValuesHolder.ofFloat("scaleX", 1.0f, 1.05f),
-                                PropertyValuesHolder.ofFloat("scaleY", 1.0f, 1.05f)
-                            )
-                            scaleAnim.duration = 8000
-                            scaleAnim.repeatMode = ObjectAnimator.REVERSE
-                            scaleAnim.repeatCount = ObjectAnimator.INFINITE
-                            scaleAnim.start()
-                            autoConnectKenBurnsAnim = scaleAnim
+                            autoConnectKenBurnsAnim = LoadingMediaLayout.startImageZoom(customImage)
                         }
                     }
                 }
@@ -940,35 +903,9 @@ class MainActivity : BaseActivity() {
                         mp.setVolume(0f, 0f)
 
                         try {
-                            val vw = mp.videoWidth
-                            val vh = mp.videoHeight
-                            if (overlay != null) {
-                                val cw = overlay.width
-                                val ch = overlay.height
-                                if (cw > 0 && ch > 0) {
-                                    val lp = customVideo.layoutParams as FrameLayout.LayoutParams
-                                    if (keepRatio && vw > 0 && vh > 0) {
-                                        val videoRatio = vw.toFloat() / vh
-                                        val containerRatio = cw.toFloat() / ch
-                                        val baseWidth: Int
-                                        val baseHeight: Int
-                                        if (videoRatio > containerRatio) {
-                                            baseWidth = cw
-                                            baseHeight = (cw / videoRatio).toInt()
-                                        } else {
-                                            baseHeight = ch
-                                            baseWidth = (ch * videoRatio).toInt()
-                                        }
-                                        lp.width = (baseWidth * scale).toInt()
-                                        lp.height = (baseHeight * scale).toInt()
-                                    } else {
-                                        lp.width = (cw * scale).toInt()
-                                        lp.height = (ch * scale).toInt()
-                                    }
-                                    lp.gravity = android.view.Gravity.CENTER
-                                    customVideo.layoutParams = lp
-                                }
-                            }
+                            LoadingMediaLayout.resizeVideo(
+                                overlay, customVideo, scale, keepRatio, mp.videoWidth, mp.videoHeight
+                            )
                         } catch (e: Exception) {
                             AppLog.w("Auto-connect overlay: could not resize video: ${e.message}")
                         }

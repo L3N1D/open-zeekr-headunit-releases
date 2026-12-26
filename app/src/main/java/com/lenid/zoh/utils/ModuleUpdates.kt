@@ -1,8 +1,8 @@
 package com.lenid.zoh.utils
 
 import com.lenid.zoh.modules.CodeModules
+import com.lenid.zoh.modules.ModuleUpdateSource
 import android.content.Context
-import android.util.Base64
 import com.lenid.zoh.BuildConfig
 import com.lenid.zoh.R
 import kotlinx.coroutines.Dispatchers
@@ -12,13 +12,6 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
-import java.net.URL
-import java.security.KeyFactory
-import java.security.MessageDigest
-import java.security.Signature
-import java.security.spec.X509EncodedKeySpec
-import javax.net.ssl.HttpsURLConnection
 
 enum class ModuleProfile(val id: String, val title: Int, val field: String, val default: Int, val range: IntRange) {
     AA("android-auto", R.string.module_aa, "watchdogPollMs", 1500, 1000..2500),
@@ -31,7 +24,6 @@ enum class ModuleProfile(val id: String, val title: Int, val field: String, val 
 }
 
 object ModuleUpdates {
-    private const val BASE = "https://raw.githubusercontent.com/L3N1D/open-zeekr-headunit-releases/main/"
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var currentCheck: Deferred<Int>? = null
     val restartPending = MutableStateFlow(false)
@@ -85,29 +77,6 @@ object ModuleUpdates {
             status, codeStatus).filter { it.isNotEmpty() }.joinToString("\n")
     }
 
-    private fun download(path: String): ByteArray {
-        val connection = URL(BASE + path).openConnection() as HttpsURLConnection
-        try {
-            connection.connectTimeout = 6000
-            connection.readTimeout = 8000
-            connection.instanceFollowRedirects = false
-            check(connection.responseCode == 200)
-            return connection.inputStream.use { input ->
-                val output = ByteArrayOutputStream()
-                val buffer = ByteArray(4096)
-                while (true) {
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    require(output.size() + count <= 65536)
-                    output.write(buffer, 0, count)
-                }
-                output.toByteArray()
-            }
-        } finally {
-            connection.disconnect()
-        }
-    }
-
     suspend fun refresh(context: Context): Int = synchronized(this) {
         currentCheck?.takeIf { !it.isCompleted } ?: scope.async {
             checkCatalogs(context.applicationContext)
@@ -122,7 +91,7 @@ object ModuleUpdates {
             R.string.module_failed
         }
         val programs = try {
-            CodeModules.refresh(context, load = ::download)
+            CodeModules.refresh(context, load = ModuleUpdateSource::download)
         } catch (e: Exception) {
             AppLog.w("Code catalog: ${e.javaClass.simpleName}")
             false
@@ -137,22 +106,10 @@ object ModuleUpdates {
     }
 
     private fun fetch(context: Context): Int {
-        val envelope = JSONObject(String(download("module-updates/stable.json"), Charsets.UTF_8))
-        val catalog = verify(key(context), envelope)
+        val envelope = JSONObject(String(ModuleUpdateSource.download("module-updates/stable.json"), Charsets.UTF_8))
+        val catalog = ModuleUpdateSource.verifiedCatalog(ModuleUpdateSource.publicKey(context), envelope)
         require(catalog.getInt("schema") == 1)
-        return stageProfiles(context, catalog.getJSONArray("modules")) { download("module-updates/$it") }
-    }
-
-    internal fun key(context: Context): ByteArray =
-        context.resources.openRawResource(R.raw.module_update_key).use { it.readBytes() }
-
-    internal fun verify(key: ByteArray, envelope: JSONObject): JSONObject {
-        val payload = Base64.decode(envelope.getString("payload"), Base64.DEFAULT)
-        val verifier = Signature.getInstance("SHA256withECDSA")
-        verifier.initVerify(KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(key)))
-        verifier.update(payload)
-        require(verifier.verify(Base64.decode(envelope.getString("signature"), Base64.DEFAULT)))
-        return JSONObject(String(payload, Charsets.UTF_8))
+        return stageProfiles(context, catalog.getJSONArray("modules")) { ModuleUpdateSource.download("module-updates/$it") }
     }
 
     internal fun stageProfiles(context: Context, entries: org.json.JSONArray, load: (String) -> ByteArray): Int {
@@ -194,8 +151,7 @@ object ModuleUpdates {
             return
         }
         val bytes = load("packages/${module.id}/$revision.json")
-        val hash = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
-        require(hash == entry.getString("sha256"))
+        ModuleUpdateSource.verifyPackage(entry, bytes)
         val json = String(bytes, Charsets.UTF_8)
         val profile = JSONObject(json)
         require(profile.getString("id") == module.id && profile.getInt("revision") == revision)

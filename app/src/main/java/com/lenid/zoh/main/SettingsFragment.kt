@@ -1,5 +1,9 @@
 package com.lenid.zoh.main
 
+import androidx.core.graphics.Insets
+import com.lenid.zoh.main.settings.CustomInsetsDialog
+import com.lenid.zoh.main.settings.SettingsListFilter
+import com.lenid.zoh.main.settings.SettingsOrganization
 import com.lenid.zoh.aap.AudioQuality
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
@@ -121,48 +125,6 @@ class SettingsFragment : Fragment() {
     // The section column on the left; the right side shows the chosen section, every setting in it.
     private var categoryNav: android.widget.LinearLayout? = null
     private var categoryIndicator: View? = null
-
-    // Curated everyday options shown in the Basic tab. Advanced shows everything.
-    // Wireless items here only appear in Basic when the user connects wirelessly (see filterSettings).
-    private val basicSettingIds = setOf(
-        // General
-        "autoOptimize", "connectionMode", "appLanguage",
-        // Wireless (shown in Basic only when WiFi is among the selected connection modes).
-        // The hotspot entries come along with the transport choice: they only render once Hotspot
-        // is picked, and on a device that will not let an app read its hotspot configuration the
-        // manual name is the only way to finish setting the route up.
-        "wifiConnectionMode",
-        "nativeApTransport", "nativeApTransportHint", "hotspotBand", "hotspotBandHint",
-        // The WiFi Direct band, for the same reason as the hotspot one beside it: it is the first
-        // thing to try when a wireless session connects and shows no picture, and a user sent to
-        // Advanced to find it is a user who never finds it.
-        "wifiDirectBand", "wifiDirectBandHint",
-        // And the channel within the band, which is the same kind of first thing to try: a
-        // network on a channel the phone's regulatory domain forbids is one it never lists.
-        "fiveGhzChannel",
-        "hotspotSsidOverride", "hotspotPasswordOverride",
-        // "What is my head unit's WiFi password" is an everyday question, not an Advanced one.
-        "wifiDirectLastNetwork", "wifiDirectGroupIdentity",
-        "hotspotInterfaceOverride",
-        // Dark mode
-        "darkModeSettings",
-        // Automation
-        "autoStartSettings", "autoConnectSettings", "enableCarLauncher",
-        // Navigation
-        "gpsNavigation",
-        // Graphic
-        "resolution", "dpiPixelDensity", "viewMode", "screenOrientation", "startInFullscreenMode",
-        // Theming
-        "theming", "loadingScreen", "customization",
-        // Video
-        "videoCodec", "fpsLimit",
-        // Input
-        "keymap",
-        // Audio
-        "enableAudioSink", "audioStreamSettings", "useAAudioOutput", "micSettings", "audioVolumeOffsets",
-        // Info
-        "version", "about", "support"
-    )
 
     // Local state to hold changes before saving
     private val pending = SettingsPendingCopy()
@@ -733,11 +695,37 @@ class SettingsFragment : Fragment() {
         if (budget == VideoFaultInjector.UNLIMITED_BUDGET) getString(R.string.settings_label_3) else getString(R.string.settings_fault_count, budget)
 
     private fun updateSettingsList() {
-        val app = App.provide(requireContext())
         val scrollState = settingsRecyclerView.layoutManager?.onSaveInstanceState()
         val items = mutableListOf<SettingItem>()
 
-        // --- General Settings ---
+        addGeneralSettings(items)
+        addWirelessSettings(items)
+        dongleSection.addTo(items)
+        addLauncherAndAutomationSettings(items)
+        addNavigationSettings(items)
+        addGraphicsSettings(items)
+        addThemeSettings(items)
+        addVideoSettings(items)
+        addInputSettings(items)
+        addAudioSettings(items)
+        addInterfaceSettings(items)
+        addDebugSettings(items)
+        addInfoSettings(items)
+
+        // Add a dedicated Save button at the bottom if there are changes
+        if (hasChanges) {
+            items.add(SettingItem.ActionButton(
+                stableId = "bottomSaveButton",
+                textResId = if (requiresRestart) R.string.save_and_restart else R.string.save,
+                onClick = { saveSettings() }
+            ))
+        }
+
+        fullSettingsList = SettingsOrganization.organize(items)
+        renderSettings(scrollState)
+    }
+
+    private fun addGeneralSettings(items: MutableList<SettingItem>) {
         items.add(SettingItem.CategoryHeader("general", R.string.category_general))
 
         // Auto-Optimize Wizard
@@ -846,8 +834,9 @@ class SettingsFragment : Fragment() {
                 }
             ))
         }
+    }
 
-        // --- Wireless Connection ---
+    private fun addWirelessSettings(items: MutableList<SettingItem>) {
         items.add(SettingItem.CategoryHeader("wirelessConnection", R.string.category_wireless))
 
         if (Build.VERSION.SDK_INT >= 26) {
@@ -1160,11 +1149,9 @@ class SettingsFragment : Fragment() {
                 )
             }
         ))
+    }
 
-        // --- AutoKit dongle ---
-        dongleSection.addTo(items)
-
-        // --- Automation ---
+    private fun addLauncherAndAutomationSettings(items: MutableList<SettingItem>) {
         items.add(SettingItem.CategoryHeader("automation", R.string.category_automation))
 
         items.add(SettingItem.SettingEntry(
@@ -1415,8 +1402,7 @@ class SettingsFragment : Fragment() {
             ))
         }
 
-        // --- Navigation Settings ---
-                items.add(SettingItem.SettingEntry(
+        items.add(SettingItem.SettingEntry(
             stableId = "oemAppManagement",
             nameResId = R.string.oem_app_management,
             value = if (pendingAutoKillOemApps ?: settings.autoKillOemApps) getString(R.string.oem_app_autokill_enabled) else getString(R.string.oem_app_management_desc),
@@ -1425,7 +1411,9 @@ class SettingsFragment : Fragment() {
                 showOemAppManagementDialog()
             }
         ))
+    }
 
+    private fun addNavigationSettings(items: MutableList<SettingItem>) {
         items.add(SettingItem.CategoryHeader("navigation", R.string.category_navigation))
 
         items.add(SettingItem.ToggleSettingEntry(
@@ -1503,8 +1491,9 @@ class SettingsFragment : Fragment() {
                 updateSettingsList()
             }
         ))
+    }
 
-        // --- Graphic Settings ---
+    private fun addGraphicsSettings(items: MutableList<SettingItem>) {
         items.add(SettingItem.CategoryHeader("graphic", R.string.category_graphic))
 
         items.add(SettingItem.SettingEntry(
@@ -1696,8 +1685,9 @@ class SettingsFragment : Fragment() {
                 }
             ))
         }
+    }
 
-        // --- Theming Settings ---
+    private fun addThemeSettings(items: MutableList<SettingItem>) {
         items.add(SettingItem.CategoryHeader("theming", R.string.category_theming))
 
         items.add(SettingItem.SettingEntry(
@@ -1742,8 +1732,9 @@ class SettingsFragment : Fragment() {
                 }
             }
         ))
+    }
 
-        // --- Video Settings ---
+    private fun addVideoSettings(items: MutableList<SettingItem>) {
         items.add(SettingItem.CategoryHeader("video", R.string.category_video))
 
         items.add(SettingItem.ToggleSettingEntry(
@@ -1854,8 +1845,9 @@ class SettingsFragment : Fragment() {
                 updateSettingsList()
             }
         ))
+    }
 
-        // --- Input Settings ---
+    private fun addInputSettings(items: MutableList<SettingItem>) {
         items.add(SettingItem.CategoryHeader("input", R.string.category_input))
 
         items.add(SettingItem.SettingEntry(
@@ -1925,8 +1917,9 @@ class SettingsFragment : Fragment() {
                 textResId = R.string.media_key_routing_hint_common
             ))
         }
+    }
 
-        // --- Audio Settings ---
+    private fun addAudioSettings(items: MutableList<SettingItem>) {
         items.add(SettingItem.CategoryHeader("audio", R.string.category_audio))
 
         items.add(SettingItem.ToggleSettingEntry(
@@ -2174,8 +2167,9 @@ class SettingsFragment : Fragment() {
                 }
             }
         ))
+    }
 
-        // --- UI Settings ---
+    private fun addInterfaceSettings(items: MutableList<SettingItem>) {
         items.add(SettingItem.CategoryHeader("UI", R.string.category_ui))
 
         items.add(SettingItem.ToggleSettingEntry(
@@ -2226,8 +2220,9 @@ class SettingsFragment : Fragment() {
             value = getString(R.string.settings_reset_preserves_files),
             onClick = { startResetSettings() }
         ))
+    }
 
-        // --- Debug Settings ---
+    private fun addDebugSettings(items: MutableList<SettingItem>) {
         items.add(SettingItem.CategoryHeader("debug", R.string.category_debug))
 
         items.add(SettingItem.SettingEntry(
@@ -2570,8 +2565,9 @@ class SettingsFragment : Fragment() {
                 }
             }
         ))
+    }
 
-        // --- Info Settings ---
+    private fun addInfoSettings(items: MutableList<SettingItem>) {
         items.add(SettingItem.CategoryHeader("info", R.string.category_info))
 
         items.add(SettingItem.UpdatePanelEntry("update_panel", updatePanel))
@@ -2601,18 +2597,6 @@ class SettingsFragment : Fragment() {
                 }
             }
         ))
-
-        // Add a dedicated Save button at the bottom if there are changes
-        if (hasChanges) {
-            items.add(SettingItem.ActionButton(
-                stableId = "bottomSaveButton",
-                textResId = if (requiresRestart) R.string.save_and_restart else R.string.save,
-                onClick = { saveSettings() }
-            ))
-        }
-
-        fullSettingsList = com.lenid.zoh.main.settings.SettingsOrganization.organize(items)
-        renderSettings(scrollState)
     }
 
     private fun setupTabsAndSearch(view: View) {
@@ -2682,30 +2666,18 @@ class SettingsFragment : Fragment() {
     }
 
     private fun renderSettings(scrollState: android.os.Parcelable? = null) {
-        renderCategoryNav(fullSettingsList)
-        settingsAdapter.submitList(filterSettings(fullSettingsList)) {
+        val filter = SettingsListFilter(settings.showsWifi(), settings.showsUsb(), ::getString)
+        val headers = filter.visibleCategories(fullSettingsList)
+        val query = searchQuery.trim()
+        val section = if (query.isEmpty()) {
+            val remembered = lastCategoryId?.let(SettingsOrganization::canonicalCategory)
+            (headers.firstOrNull { it.stableId == remembered } ?: headers.firstOrNull())?.stableId
+        } else null
+        if (query.isEmpty()) lastCategoryId = section
+        renderCategoryNav(headers, section)
+        settingsAdapter.submitList(filter.rows(fullSettingsList, section, query)) {
             scrollState?.let { settingsRecyclerView.layoutManager?.onRestoreInstanceState(it) }
         }
-    }
-
-    /** Sections with at least one setting that applies (the connection type can empty one). */
-    private fun visibleCategories(full: List<SettingItem>): List<SettingItem.CategoryHeader> {
-        val shown = mutableListOf<SettingItem.CategoryHeader>()
-        var header: SettingItem.CategoryHeader? = null
-        for (item in full) {
-            if (item is SettingItem.CategoryHeader) { header = item; continue }
-            val h = header ?: continue
-            if (shown.lastOrNull() !== h && shouldShowItem(item, h.stableId, "", false)) shown.add(h)
-        }
-        return shown
-    }
-
-    /** The chosen section, or the first one when it is gone (or none was chosen yet). */
-    private fun currentCategoryId(full: List<SettingItem>): String? {
-        val ids = visibleCategories(full).map { it.stableId }
-        val id = lastCategoryId?.let { com.lenid.zoh.main.settings.SettingsOrganization.canonicalCategory(it) }?.takeIf { it in ids } ?: ids.firstOrNull()
-        lastCategoryId = id
-        return id
     }
 
     /** Cards of the left column by section id, kept so a change of section can animate. */
@@ -2716,11 +2688,8 @@ class SettingsFragment : Fragment() {
      * The cards are rebuilt only when the set of sections changes; otherwise the marking moves,
      * faded, from one card to the next.
      */
-    private fun renderCategoryNav(full: List<SettingItem>) {
+    private fun renderCategoryNav(headers: List<SettingItem.CategoryHeader>, current: String?) {
         val nav = categoryNav ?: return
-        val searching = searchQuery.isNotBlank()
-        val current = if (searching) null else currentCategoryId(full)
-        val headers = visibleCategories(full)
         if (headers.map { it.stableId } != categoryCards.keys.toList()) {
             nav.removeAllViews()
             categoryCards.clear()
@@ -2871,94 +2840,11 @@ class SettingsFragment : Fragment() {
         else -> R.drawable.ic_settings_quick
     }
 
-    // Without a search: the chosen section, every setting in it. With one: matches from every
-    // section under their headers. Headers stay only when one of their children survives (so no
-    // empty sections show), and the bottom Save action is always last.
-    private fun filterSettings(full: List<SettingItem>): List<SettingItem> {
-        val query = searchQuery.trim()
-        val result = mutableListOf<SettingItem>()
-        var pendingHeader: SettingItem.CategoryHeader? = null
-        var currentCategoryId: String? = null
-        var headerMatchesQuery = false
-        var saveButton: SettingItem? = null
-        val section = if (query.isEmpty()) currentCategoryId(full) else null
-
-        for (item in full) {
-            if (item is SettingItem.CategoryHeader) {
-                pendingHeader = item
-                currentCategoryId = item.stableId
-                headerMatchesQuery = query.isNotEmpty() &&
-                    getString(item.titleResId).contains(query, ignoreCase = true)
-                continue
-            }
-            if (item is SettingItem.ActionButton && item.stableId == "bottomSaveButton") {
-                saveButton = item
-                continue
-            }
-            if (section != null && currentCategoryId != section) continue
-            if (shouldShowItem(item, currentCategoryId, query, headerMatchesQuery)) {
-                pendingHeader?.let { result.add(it); pendingHeader = null }
-                result.add(item)
-            }
-        }
-        saveButton?.let { result.add(it) }
-        return result
-    }
-
-    private fun shouldShowItem(
-        item: SettingItem,
-        categoryId: String?,
-        query: String,
-        headerMatchesQuery: Boolean
-    ): Boolean {
-        // The bottom Save action is always relevant when present.
-        if (item is SettingItem.ActionButton && item.stableId == "bottomSaveButton") return true
-
-        // Connection-type filter: hide settings that do not apply to the chosen connection,
-        // in BOTH tabs and in search. USB hides WiFi settings, WiFi hides USB settings,
-        // Self Mode hides both, All/unset show everything.
-        if (isHiddenByConnection(item, categoryId)) return false
-
-        if (query.isNotEmpty()) {
-            return headerMatchesQuery || searchableText(item).contains(query, ignoreCase = true)
-        }
-
-        // The sections show every setting, as the old Advanced tab did.
-        return true
-    }
-
-    // Items scoped to a USB connection (the Wireless Connection category is the WiFi scope).
-    private val usbScopedIds = setOf("useLibusb")
-
     // Resolutions this wide or more (1440p, 4K) are flagged as high-bandwidth.
     private val HIGH_BANDWIDTH_WIDTH = 2560
 
-    private fun isHiddenByConnection(item: SettingItem, categoryId: String?): Boolean {
-        if (categoryId == "wirelessConnection") return !settings.showsWifi()
-        if (item.stableId in usbScopedIds) return !settings.showsUsb()
-        return false
-    }
-
-    // Text used for search matching (title + description/value where applicable).
     // Joins localized labels into a keyword blob for the settings search.
     private fun kw(vararg ids: Int): String = ids.joinToString(" ") { getString(it) }
-
-    private fun searchableText(item: SettingItem): String = when (item) {
-        is SettingItem.SettingEntry ->
-            "${item.nameOverride ?: getString(item.nameResId)} ${item.value} ${item.searchKeywords ?: ""}"
-        is SettingItem.ToggleSettingEntry ->
-            "${item.nameOverride ?: getString(item.nameResId)} ${if (item.descriptionResId != null) getString(item.descriptionResId) else ""} ${item.searchKeywords ?: ""}"
-        is SettingItem.StreamSettingEntry ->
-            "${getString(item.nameResId)} ${item.value} ${if (item.descriptionResId != null) getString(item.descriptionResId) else ""} ${item.searchKeywords ?: ""}"
-        is SettingItem.SliderSettingEntry ->
-            "${getString(item.nameResId)} ${item.value}"
-        is SettingItem.SegmentedButtonSettingEntry ->
-            "${getString(item.nameResId)} ${item.options.joinToString(" ")}"
-        is SettingItem.InfoBanner -> item.text ?: getString(item.textResId)
-        is SettingItem.ActionButton -> getString(item.textResId)
-        is SettingItem.UpdatePanelEntry -> "${getString(R.string.version)} ${getString(R.string.check_for_updates)} ${getString(R.string.update_send_reports)}"
-        is SettingItem.CategoryHeader -> getString(item.titleResId)
-    }
 
     /** The chosen connection types as a readable label ("USB, WiFi"); empty shows all. */
     private fun connectionModesLabel(): String {
@@ -3617,124 +3503,43 @@ class SettingsFragment : Fragment() {
     }
 
     private fun showCustomInsetsDialog() {
-        val dialogView = LayoutInflater.from(requireContext()).inflate(R.layout.dialog_custom_insets, null)
+        fun setPending(insets: Insets) {
+            pendingInsetLeft = insets.left
+            pendingInsetTop = insets.top
+            pendingInsetRight = insets.right
+            pendingInsetBottom = insets.bottom
+        }
 
-        val inputLeft = dialogView.findViewById<EditText>(R.id.input_left)
-        val inputTop = dialogView.findViewById<EditText>(R.id.input_top)
-        val inputRight = dialogView.findViewById<EditText>(R.id.input_right)
-        val inputBottom = dialogView.findViewById<EditText>(R.id.input_bottom)
-
-        // Set initial values from pending state
-        inputLeft.setText((pendingInsetLeft ?: 0).toString())
-        inputTop.setText((pendingInsetTop ?: 0).toString())
-        inputRight.setText((pendingInsetRight ?: 0).toString())
-        inputBottom.setText((pendingInsetBottom ?: 0).toString())
-
-        // Helper to update pending values and UI preview
-        fun updatePreview() {
-            val l = inputLeft.text.toString().toIntOrNull() ?: 0
-            val t = inputTop.text.toString().toIntOrNull() ?: 0
-            val r = inputRight.text.toString().toIntOrNull() ?: 0
-            val b = inputBottom.text.toString().toIntOrNull() ?: 0
-
-            pendingInsetLeft = l
-            pendingInsetTop = t
-            pendingInsetRight = r
-            pendingInsetBottom = b
-
-            // Live Preview: Set padding on the root view of the Activity
+        fun preview(insets: Insets) {
             val root = requireActivity().findViewById<View>(R.id.settings_nav_host)
-            root?.setPadding(l, t, r, b)
+            root?.setPadding(insets.left, insets.top, insets.right, insets.bottom)
         }
 
-        // Helper to bind buttons
-        fun bindButton(btnId: Int, input: EditText, delta: Int) {
-            dialogView.findViewById<View>(btnId).setOnClickListener {
-                val current = input.text.toString().toIntOrNull() ?: 0
-                val newVal = (current + delta).coerceAtLeast(0)
-                input.setText(newVal.toString())
-                updatePreview()
-            }
-        }
-
-        bindButton(R.id.btn_left_minus, inputLeft, -10)
-        bindButton(R.id.btn_left_plus, inputLeft, 10)
-        bindButton(R.id.btn_top_minus, inputTop, -10)
-        bindButton(R.id.btn_top_plus, inputTop, 10)
-        bindButton(R.id.btn_right_minus, inputRight, -10)
-        bindButton(R.id.btn_right_plus, inputRight, 10)
-        bindButton(R.id.btn_bottom_minus, inputBottom, -10)
-        bindButton(R.id.btn_bottom_plus, inputBottom, 10)
-
-        // Text Watchers? Maybe overkill, buttons are safer.
-        // Let's add simple focus change listener to update preview on manual entry
-        val focusListener = View.OnFocusChangeListener { _, hasFocus ->
-            if (!hasFocus) updatePreview()
-        }
-        inputLeft.onFocusChangeListener = focusListener
-        inputTop.onFocusChangeListener = focusListener
-        inputRight.onFocusChangeListener = focusListener
-        inputBottom.onFocusChangeListener = focusListener
-
-        val dialog = MaterialAlertDialogBuilder(requireContext(), R.style.DarkAlertDialog)
-            .setTitle(R.string.custom_insets)
-            .setView(dialogView)
-            .setPositiveButton(android.R.string.ok) { dialog, _ ->
-                val l = inputLeft.text.toString().toIntOrNull() ?: 0
-                val t = inputTop.text.toString().toIntOrNull() ?: 0
-                val r = inputRight.text.toString().toIntOrNull() ?: 0
-                val b = inputBottom.text.toString().toIntOrNull() ?: 0
-
-                // PERSIST IMMEDIATELY (Rescue Mode)
-                settings.insetLeft = l
-                settings.insetTop = t
-                settings.insetRight = r
-                settings.insetBottom = b
+        CustomInsetsDialog.show(
+            requireContext(),
+            Insets.of(pendingInsetLeft ?: 0, pendingInsetTop ?: 0, pendingInsetRight ?: 0, pendingInsetBottom ?: 0),
+            onPreview = { insets ->
+                setPending(insets)
+                preview(insets)
+            },
+            onSave = { insets ->
+                settings.insetLeft = insets.left
+                settings.insetTop = insets.top
+                settings.insetRight = insets.right
+                settings.insetBottom = insets.bottom
                 settings.commit()
-
-                // Update pending to keep UI in sync
-                pendingInsetLeft = l
-                pendingInsetTop = t
-                pendingInsetRight = r
-                pendingInsetBottom = b
-
+                setPending(insets)
                 checkChanges()
                 updateSettingsList()
-                dialog.dismiss()
-
-                // Refresh activity to apply padding immediately
-                requireActivity().recreate()
+            },
+            afterSave = { requireActivity().recreate() },
+            onCancel = {
+                val saved = Insets.of(settings.insetLeft, settings.insetTop, settings.insetRight, settings.insetBottom)
+                preview(saved)
+                setPending(saved)
             }
-            .setNegativeButton(android.R.string.cancel) { dialog, _ ->
-                // Revert Preview immediately
-                val root = requireActivity().findViewById<View>(R.id.settings_nav_host)
-                root?.setPadding(
-                    settings.insetLeft, settings.insetTop,
-                    settings.insetRight, settings.insetBottom
-                )
-                // Reset pending to old values
-                pendingInsetLeft = settings.insetLeft
-                pendingInsetTop = settings.insetTop
-                pendingInsetRight = settings.insetRight
-                pendingInsetBottom = settings.insetBottom
-
-                dialog.dismiss()
-            }
-            .setOnDismissListener {
-                val imm = requireContext().getSystemService(Context.INPUT_METHOD_SERVICE)
-                        as? android.view.inputmethod.InputMethodManager
-                imm?.hideSoftInputFromWindow(inputLeft.windowToken, 0)
-            }
-            .create()
-
-        dialog.window?.clearFlags(
-            android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-            android.view.WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
         )
-        dialog.show()
     }
-
-
 
     private fun wifiScanSummary(): String =
         com.lenid.zoh.connection.wifi.scan.WifiScanControl.summaryText(

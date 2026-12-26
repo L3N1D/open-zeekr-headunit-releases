@@ -10,7 +10,6 @@ import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Bundle
 import android.os.Looper
-import android.graphics.Color
 import android.content.res.ColorStateList
 import android.widget.*
 import android.view.View
@@ -929,13 +928,13 @@ class HomeFragment : Fragment() {
         val noticeBoxes = notices?.let { group ->
             (0 until group.childCount).map { group.getChildAt(it) }
                 .filter { it.isShown && it.height > 0 }
-                .map { boxIn(root, it) }
+                .map { it.boundsInHome(root) }
         }.orEmpty()
         // Where the corner sits with no push, so the answer does not depend on the last one.
         val corner = listOfNotNull(root.findViewById<View>(R.id.home_countdown), root.findViewById(R.id.home_info))
             .filter { it.isShown && it.height > 0 }
-            .map { boxIn(root, it).let { b -> HomePagesHintPolicy.Box(b.left, b.top - current, b.right, b.bottom - current) } }
-        val limit = boxIn(root, content).bottom - content.paddingBottom
+            .map { it.boundsInHome(root).let { b -> HomePagesHintPolicy.Box(b.left, b.top - current, b.right, b.bottom - current) } }
+        val limit = content.boundsInHome(root).bottom - content.paddingBottom
         return NoticeClearancePolicy.push(noticeBoxes, corner, resources.getDimensionPixelSize(R.dimen.home_gap), limit)
     }
 
@@ -1876,6 +1875,12 @@ class HomeFragment : Fragment() {
                     android.widget.Toast.LENGTH_LONG).show()
             }
         }
+        settingsTile.rootView.findViewById<View>(R.id.dex_button)?.apply {
+            visibility = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) View.VISIBLE else View.GONE
+            setOnClickListener {
+                startActivity(Intent(requireContext(), com.lenid.zoh.dex.WirelessDexActivity::class.java))
+            }
+        }
         settingsTile.rootView.findViewById<View>(R.id.dongle_button)?.setOnClickListener {
             com.lenid.zoh.utils.ConnectionOrigin.remember(requireActivity(), it)
             startActivity(Intent(requireContext(), com.lenid.zoh.dongle.DongleActivity::class.java))
@@ -2084,70 +2089,9 @@ class HomeFragment : Fragment() {
         val card = root.findViewById<View>(R.id.home_primary_card) ?: return
         if (card.width == 0 || !card.isShown) return
 
-        val res = resources
-        val density = res.displayMetrics.density
-        val small = compactHome || res.configuration.screenHeightDp < PAGES_HINT_SMALL_HEIGHT_DP
-        val rightHandDrive = appSettings.rightHandDrive
-        val cardBox = boxIn(root, card)
-        val padH = res.getDimensionPixelSize(R.dimen.home_card_padding_h)
-        val padV = res.getDimensionPixelSize(R.dimen.home_card_padding_v)
-        val interior = HomePagesHintPolicy.Box(cardBox.left + padH, cardBox.top + padV, cardBox.right - padH, cardBox.bottom - padV)
-        val occupied = listOf(
-            R.id.home_primary_icon_tile, R.id.home_countdown, R.id.home_primary_progress,
-            R.id.home_primary_actions, R.id.home_info,
-        ).mapNotNull { id -> root.findViewById<View>(id)?.takeIf { it.isShown && it.width > 0 }?.let { boxIn(root, it) } } +
-            listOf(R.id.home_primary_kicker, R.id.home_primary_title, R.id.home_primary_subtitle, R.id.home_primary_detail)
-                .mapNotNull { id -> root.findViewById<TextView>(id)?.takeIf { it.isShown && it.width > 0 }?.let { textBox(root, it) } }
-        val margin = (16 * density).toInt()
-        val screen = HomePagesHintPolicy.Box(0, 0, root.width, root.height)
-        val gap = (12 * density).toInt()
-        val minSize = (PAGES_HINT_MIN_SPOT_DP * density).toInt()
-        val maxWidth = ((if (small) 280 else 360) * density).toInt()
-        val maxHeight = ((if (small) 220 else 290) * density).toInt()
-        val regions = listOf(HomePagesHintPolicy.Region(interior, occupied)) +
-            listOfNotNull(mainPageRegion(root, cardBox, screen, margin))
-        val spot = HomePagesHintPolicy.bestSpot(regions, rightHandDrive, minSize, maxWidth, maxHeight, gap)
-        val placement = spot?.let {
-            HomePagesHintPolicy.place(
-                spot = it,
-                maxWidth = maxWidth,
-                maxHeight = maxHeight,
-                minSize = minSize,
-                preferredSize = (PAGES_HINT_PREFERRED_SPOT_DP * density).toInt(),
-                bounds = pagesHintBounds(root, cardBox, margin),
-                callouts = pagesHintCallouts(ctx, root.width - 2 * margin),
-                gap = (18 * density).toInt(),
-                arrowInset = HomePagesHintView.arrowInset(ctx),
-                rightHandDrive = rightHandDrive,
-            )
-        }
-        val hint = if (placement != null) {
-            AppLog.i(
-                "HomeFragment: showing the pages hint, ${placement.hole.width}x${placement.hole.height}px, " +
-                    "callout ${placement.side.name.lowercase()}"
-            )
-            HomePagesHintView(
-                ctx, placement.hole, placement.callout, placement.side,
-                small = small, look = HomePagesHintView.Look(small = placement.calloutSize > 0)
-            ) { reason -> onPagesHintClosed(reason) }
-        } else {
-            // No empty spot anywhere a long press reaches the menu: the hint still says where to.
-            val looks = listOf(
-                HomePagesHintView.Look(small = false, withArt = true),
-                HomePagesHintView.Look(small = false, withArt = true, artBeside = true),
-                HomePagesHintView.Look(small = true, withArt = true),
-                HomePagesHintView.Look(small = true, withArt = true, artBeside = true),
-            )
-            val room = root.width - 2 * margin
-            val sizes = looks.map { look ->
-                // Beside the art the text needs the room, so the callout takes the whole width.
-                val width = if (look.artBeside) room else HomePagesHintView.calloutWidth(ctx, look.small, room)
-                HomePagesHintView.calloutSize(ctx, look, width, holeless = true)
-            }
-            val (box, index) = HomePagesHintPolicy.centredCallout(screen, margin, sizes)
-            AppLog.i("HomeFragment: showing the pages hint without a spotlight, ${looks[index]}")
-            HomePagesHintView(ctx, null, box, null, small = small, look = looks[index]) { reason -> onPagesHintClosed(reason) }
-        }
+        val hint = HomePagesHintLayout.create(
+            ctx, root, card, compactHome, appSettings.rightHandDrive, ::onPagesHintClosed,
+        )
         setHomeBehindHint(root, hidden = true)
         root.addView(hint, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         pagesHint = hint
@@ -2158,65 +2102,6 @@ class HomeFragment : Fragment() {
         // closes on pause, so nothing re-adds the activity's callback while it is up.
         pagesHintBack.isEnabled = true
         requireActivity().onBackPressedDispatcher.addCallback(pagesHintBack)
-    }
-
-    /**
-     * The main page around the card, which also opens the page menu on a long press: what is
-     * drawn there is the card, the favorites row and the widget row (whose scroller keeps the
-     * touches for itself, so it counts whole). Kept [margin] inside the screen.
-     */
-    private fun mainPageRegion(
-        root: View,
-        card: HomePagesHintPolicy.Box,
-        screen: HomePagesHintPolicy.Box,
-        margin: Int,
-    ): HomePagesHintPolicy.Region? {
-        val page = root.findViewById<View>(R.id.home_page_main)?.takeIf { it.isShown && it.width > 0 } ?: return null
-        val box = boxIn(root, page)
-        val interior = HomePagesHintPolicy.Box(
-            maxOf(box.left, screen.left + margin), maxOf(box.top, screen.top + margin),
-            minOf(box.right, screen.right - margin), minOf(box.bottom, screen.bottom - margin)
-        )
-        if (interior.width <= 0 || interior.height <= 0) return null
-        val drawn = listOf(R.id.home_favorites, R.id.home_widgets_scroll)
-            .mapNotNull { id -> root.findViewById<View>(id)?.takeIf { it.isShown && it.width > 0 }?.let { boxIn(root, it) } }
-        return HomePagesHintPolicy.Region(interior, listOf(card) + drawn)
-    }
-
-    /**
-     * The callout sizes to try: the regular one, then the small one, which on a narrow portrait
-     * screen also narrows to the room there is, down to [PAGES_HINT_MIN_CALLOUT_DP].
-     */
-    private fun pagesHintCallouts(ctx: Context, room: Int): List<HomePagesHintPolicy.Size> {
-        val minWidth = (PAGES_HINT_MIN_CALLOUT_DP * ctx.resources.displayMetrics.density).toInt()
-        return listOf(false, true).mapNotNull { small ->
-            val width = HomePagesHintView.calloutWidth(ctx, small, room)
-            if (width < minWidth) null else HomePagesHintView.calloutSize(ctx, HomePagesHintView.Look(small), width, holeless = false)
-        }
-    }
-
-    /**
-     * Where the hint's callout may go, in order: inside the card, then anywhere but over the
-     * driver bar. Both keep [margin] from the screen's edges.
-     */
-    private fun pagesHintBounds(root: View, card: HomePagesHintPolicy.Box, margin: Int): List<HomePagesHintPolicy.Box> {
-        val screen = HomePagesHintPolicy.Box(margin, margin, root.width - margin, root.height - margin)
-        fun clip(box: HomePagesHintPolicy.Box) = HomePagesHintPolicy.Box(
-            maxOf(box.left, screen.left), maxOf(box.top, screen.top),
-            minOf(box.right, screen.right), minOf(box.bottom, screen.bottom)
-        )
-        val inCard = clip(card)
-        val bar = root.findViewById<View>(R.id.home_driver_bar)?.takeIf { it.isShown && it.width > 0 }?.let { boxIn(root, it) }
-            ?: return listOf(inCard)
-        // The side of the screen the bar is not on, as seen from the card.
-        val clearOfBar = when {
-            bar.right <= card.left -> screen.copy(left = maxOf(screen.left, bar.right))
-            bar.left >= card.right -> screen.copy(right = minOf(screen.right, bar.left))
-            bar.top >= card.bottom -> screen.copy(bottom = minOf(screen.bottom, bar.top))
-            bar.bottom <= card.top -> screen.copy(top = maxOf(screen.top, bar.bottom))
-            else -> inCard
-        }
-        return listOf(inCard, clip(clearOfBar)).distinct()
     }
 
     private fun onPagesHintClosed(reason: HomePagesHintView.Reason) {
@@ -2269,34 +2154,6 @@ class HomeFragment : Fragment() {
             current = current.parent as? View
         }
         return false
-    }
-
-    private fun boxIn(root: View, child: View): HomePagesHintPolicy.Box {
-        val rootAt = IntArray(2)
-        val childAt = IntArray(2)
-        root.getLocationInWindow(rootAt)
-        child.getLocationInWindow(childAt)
-        val left = childAt[0] - rootAt[0]
-        val top = childAt[1] - rootAt[1]
-        return HomePagesHintPolicy.Box(left, top, left + child.width, top + child.height)
-    }
-
-    /** A text by the room its lines take, not its view, which spans the card. */
-    private fun textBox(root: View, text: TextView): HomePagesHintPolicy.Box {
-        val box = boxIn(root, text)
-        val layout = text.layout ?: return box
-        if (layout.lineCount == 0) return box
-        var lineLeft = Float.MAX_VALUE
-        var lineRight = 0f
-        for (i in 0 until layout.lineCount) {
-            lineLeft = minOf(lineLeft, layout.getLineLeft(i))
-            lineRight = maxOf(lineRight, layout.getLineRight(i))
-        }
-        val offset = text.compoundPaddingLeft - text.scrollX
-        return HomePagesHintPolicy.Box(
-            box.left + offset + lineLeft.toInt(), box.top,
-            box.left + offset + lineRight.roundToInt(), box.bottom
-        )
     }
 
     override fun onStart() {
@@ -2544,7 +2401,6 @@ class HomeFragment : Fragment() {
         // Row labels say who is here, phone or not. The count and the countdown target below ask
         // only the phones, and an unreadable presence leaves every row unlabelled.
         val connectedMacs = cands.connectedAll.map { it.address }
-        val presenceReadable = cands.presenceReadable
 
         val likelyPhones = cands.offered
         var showAllDevices = likelyPhones.isEmpty()
@@ -2574,67 +2430,9 @@ class HomeFragment : Fragment() {
             countdownProgress.progressTintList = ColorStateList.valueOf(brandTeal)
         }
 
-        val connectedMacSet = connectedMacs.toSet()
-        val listAdapter = object : ArrayAdapter<BluetoothDevice>(requireContext(), R.layout.list_item_driver_device, currentDevices) {
-            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-                val view = convertView ?: LayoutInflater.from(context).inflate(R.layout.list_item_driver_device, parent, false)
-                val device = getItem(position) ?: return view
-                val nameView = view.findViewById<TextView>(R.id.deviceName)
-                val statusView = view.findViewById<TextView>(R.id.deviceStatus)
-                val badgeView = view.findViewById<TextView>(R.id.badgeText)
-
-                val iconView = view.findViewById<ImageView>(R.id.deviceIcon)
-                if (cands.verdictOf(device.address) != DriverCandidatePolicy.Verdict.NOT_A_PHONE) {
-                    iconView.setImageResource(R.drawable.ic_phone)
-                } else {
-                    iconView.setImageResource(R.drawable.ic_headphones)
-                }
-
-                nameView.text = device.name ?: "Unknown Device"
-
-                when (NativeDriverSelectionPolicy.presenceOf(device.address, connectedMacSet, presenceReadable)) {
-                    NativeDriverSelectionPolicy.DriverPresence.CONNECTED -> {
-                        statusView.text = "🟢 " + context.getString(R.string.driver_device_connected)
-                        statusView.setTextColor(ContextCompat.getColor(context, R.color.brand_teal))
-                    }
-                    NativeDriverSelectionPolicy.DriverPresence.DISCONNECTED -> {
-                        statusView.text = context.getString(R.string.driver_device_disconnected)
-                        statusView.setTextColor(Color.LTGRAY)
-                    }
-                    NativeDriverSelectionPolicy.DriverPresence.UNKNOWN -> {
-                        statusView.text = context.getString(R.string.driver_device_paired)
-                        statusView.setTextColor(Color.LTGRAY)
-                    }
-                }
-
-                when {
-                    device.address.equals(preferredMac, ignoreCase = true) -> {
-                        badgeView.text = "⭐ " + context.getString(R.string.driver_device_preferred)
-                        badgeView.visibility = View.VISIBLE
-                        badgeView.setBackgroundResource(R.drawable.bg_setting_single)
-                    }
-                    device.address.equals(lastUsedMac, ignoreCase = true) -> {
-                        badgeView.text = context.getString(R.string.driver_device_last_used)
-                        badgeView.visibility = View.VISIBLE
-                        badgeView.setBackgroundResource(R.drawable.bg_setting_single)
-                    }
-                    else -> {
-                        badgeView.visibility = View.GONE
-                    }
-                }
-
-                val isTop = position == 0
-                val isBottom = position == count - 1
-                val bgRes = when {
-                    isTop && isBottom -> R.drawable.bg_setting_single
-                    isTop -> R.drawable.bg_setting_top
-                    isBottom -> R.drawable.bg_setting_bottom
-                    else -> R.drawable.bg_setting_middle
-                }
-                view.setBackgroundResource(bgRes)
-                return view
-            }
-        }
+        val listAdapter = HomeDriverDeviceAdapter(
+            requireContext(), currentDevices, cands, connectedMacs.toSet(), preferredMac, lastUsedMac,
+        )
 
         val dm = resources.displayMetrics
         val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -2835,15 +2633,6 @@ class HomeFragment : Fragment() {
         private const val COMPACT_HEIGHT_DP = 360
         /** How long the home waits before the pages hint, so notices and auto-connect go first. */
         private const val PAGES_HINT_DELAY_MS = 1500L
-        /** Below this height the pages hint uses its smaller callout, as on an 800x480 unit. */
-        private const val PAGES_HINT_SMALL_HEIGHT_DP = 520
-        /** Narrower than this the callout's title would break into too many lines. */
-        private const val PAGES_HINT_MIN_CALLOUT_DP = 240
-        /** The smallest empty spot the hint lights up; the hand and ring shrink to fit it. */
-        private const val PAGES_HINT_MIN_SPOT_DP = 64
-        /** Below this the spotlight only shrinks when no callout, small or narrow, fits otherwise. */
-        private const val PAGES_HINT_PREFERRED_SPOT_DP = 120
-
         private const val COMPACT_WIDTH_DP = 400
         /** Where the unit is wide enough for the card and the favorites side by side. */
         private const val WIDE_WIDTH_DP = 1100

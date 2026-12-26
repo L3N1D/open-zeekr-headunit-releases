@@ -105,8 +105,13 @@ android {
 
     println("Building from commit: $gitDescription")
 
+    androidResources {
+        ignoreAssetsPatterns += listOf("offline-mfi", "adi-registration.properties", "*.pk8", "*.p7b")
+    }
+
     sourceSets {
         getByName("main") {
+            java.srcDir(rootProject.file("autokit-protocol/src/main/kotlin"))
             assets.srcDirs("${project.layout.buildDirectory.get().asFile}/generated/assets/root")
         }
     }
@@ -126,10 +131,10 @@ android {
         applicationId = "com.lenid.zoh"
         minSdk = 16
         targetSdk = 36
-        versionCode = 143
-        versionName = "1.0.21"
+        versionCode = 144
+        versionName = "1.0.22"
         setProperty("archivesBaseName", "${applicationId}_${versionName}")
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunner = providers.gradleProperty("headunitTestRunner").orElse("androidx.test.runner.AndroidJUnitRunner").get()
         resourceConfigurations += listOf("en", "ru")
         multiDexEnabled = true
         vectorDrawables.useSupportLibrary = true

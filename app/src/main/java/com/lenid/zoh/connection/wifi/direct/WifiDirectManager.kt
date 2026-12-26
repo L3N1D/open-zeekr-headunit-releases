@@ -2651,11 +2651,23 @@ class WifiDirectManager(private val context: Context) : WifiP2pManager.Connectio
             handler.postDelayed({ createQuietGroup(nextRetry) }, 2000L)
             return
         }
-        invalidateNativeGroupCredentials("the create was refused and is being retried")
+        removeGroupBeforeRetry(mgr, ch, "the create was refused and is being retried") {
+            createQuietGroup(nextRetry)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun removeGroupBeforeRetry(
+        mgr: WifiP2pManager,
+        ch: WifiP2pManager.Channel,
+        reason: String,
+        retry: Runnable,
+    ) {
+        invalidateNativeGroupCredentials(reason)
         markP2pRequest()
         mgr.removeGroup(ch, object : WifiP2pManager.ActionListener {
-            override fun onSuccess() { handler.postDelayed({ createQuietGroup(nextRetry) }, 2000L) }
-            override fun onFailure(r: Int) { handler.postDelayed({ createQuietGroup(nextRetry) }, 2000L) }
+            override fun onSuccess() { handler.postDelayed(retry, 2000L) }
+            override fun onFailure(reason: Int) { handler.postDelayed(retry, 2000L) }
         })
     }
 
@@ -2752,42 +2764,9 @@ class WifiDirectManager(private val context: Context) : WifiP2pManager.Connectio
                 nativeRequestedIdentity = identity
                 nativeCreateRequestedAtMs = SystemClock.elapsedRealtime()
                 AppLog.i("WifiDirectManager: standard createGroup as ${identity.networkName}, band left to the platform.")
-                val gen = generation
-                mgr.createGroup(ch, config, object : WifiP2pManager.ActionListener {
-                    override fun onSuccess() {
-                        if (createAbandonedAfterStop(gen, mgr, ch)) return
-                        onStandardCreateSucceeded(mgr, ch, groupMode, P2pCreateWedgePolicy.Variant.NAMED_NO_BAND)
-                    }
-                    override fun onFailure(reason: Int) {
-                        if (supersededByStop(gen, "the Native AA group create")) return
-                        noteGroupCreateFailure()
-                        val reasonStr = getP2pErrorString(reason)
-                        if (shouldCancelStuckCreate(reason)) {
-                            cancelStuckCreate(
-                                mgr, ch,
-                                onCancelled = { createAfterCancelledStuckCreate(mgr, ch) },
-                                onRefused = { standardCreateGroup(mgr, ch, retryCount, groupMode) },
-                            )
-                            return
-                        }
-                        if (reason == 2 && retryCount < MAX_NATIVE_STANDARD_CREATE_RETRIES) {
-                            AppLog.w("WifiDirectManager: standard createGroup failed ($reasonStr), removing group and retrying standard in 2s...")
-                            invalidateNativeGroupCredentials("the standard create was refused and is being retried")
-                            markP2pRequest()
-                            mgr.removeGroup(ch, object : WifiP2pManager.ActionListener {
-                                override fun onSuccess() { handler.postDelayed({ standardCreateGroup(mgr, ch, retryCount + 1, groupMode) }, 2000L) }
-                                override fun onFailure(r: Int) { handler.postDelayed({ standardCreateGroup(mgr, ch, retryCount + 1, groupMode) }, 2000L) }
-                            })
-                        } else {
-                            namedFallbackRefused = true
-                            AppLog.w(
-                                "WifiDirectManager: this unit refused a named group with no band " +
-                                    "request ($reasonStr), so the platform's own profile is asked for instead."
-                            )
-                            standardCreateGroup(mgr, ch, 0, groupMode)
-                        }
-                    }
-                })
+                mgr.createGroup(ch, config, standardCreateListener(
+                    mgr, ch, retryCount, groupMode, P2pCreateWedgePolicy.Variant.NAMED_NO_BAND
+                ))
                 return
             } catch (t: Throwable) {
                 namedFallbackRefused = true
@@ -2798,71 +2777,99 @@ class WifiDirectManager(private val context: Context) : WifiP2pManager.Connectio
         // passphrase are whatever it kept from the last group this unit owned.
         nativeRequestedIdentity = P2pGroupIdentity.FrameworkProfile
         nativeCreateRequestedAtMs = SystemClock.elapsedRealtime()
+        mgr.createGroup(ch, standardCreateListener(
+            mgr, ch, retryCount, groupMode, P2pCreateWedgePolicy.Variant.FRAMEWORK_PROFILE
+        ))
+    }
+
+    private fun standardCreateListener(
+        mgr: WifiP2pManager,
+        ch: WifiP2pManager.Channel,
+        retryCount: Int,
+        groupMode: String,
+        variant: P2pCreateWedgePolicy.Variant,
+    ): WifiP2pManager.ActionListener {
         val gen = generation
-        mgr.createGroup(ch, object : WifiP2pManager.ActionListener {
+        return object : WifiP2pManager.ActionListener {
             override fun onSuccess() {
                 if (createAbandonedAfterStop(gen, mgr, ch)) return
-                onStandardCreateSucceeded(mgr, ch, groupMode, P2pCreateWedgePolicy.Variant.FRAMEWORK_PROFILE)
+                onStandardCreateSucceeded(mgr, ch, groupMode, variant)
             }
+
             override fun onFailure(reason: Int) {
                 if (supersededByStop(gen, "the Native AA group create")) return
                 noteGroupCreateFailure()
                 val reasonStr = getP2pErrorString(reason)
-                if (shouldCancelStuckCreate(reason)) {
-                    cancelStuckCreate(
+                when {
+                    shouldCancelStuckCreate(reason) -> cancelStuckCreate(
                         mgr, ch,
                         onCancelled = { createAfterCancelledStuckCreate(mgr, ch) },
                         onRefused = { standardCreateGroup(mgr, ch, retryCount, groupMode) },
                     )
-                    return
-                }
-                if (reason == 2 && retryCount < MAX_NATIVE_STANDARD_CREATE_RETRIES) {
-                    AppLog.w("WifiDirectManager: standard createGroup failed ($reasonStr), removing group and retrying standard in 2s...")
-                    invalidateNativeGroupCredentials("the standard create was refused and is being retried")
-                    markP2pRequest()
-                    mgr.removeGroup(ch, object : WifiP2pManager.ActionListener {
-                        override fun onSuccess() { handler.postDelayed({ standardCreateGroup(mgr, ch, retryCount + 1, groupMode) }, 2000L) }
-                        override fun onFailure(r: Int) { handler.postDelayed({ standardCreateGroup(mgr, ch, retryCount + 1, groupMode) }, 2000L) }
-                    })
-                } else if (legacyChannelRestrictionApplied) {
-                    // The restriction is a frequency list, so a unit whose P2P firmware cannot host a
-                    // group owner on that band has nowhere legal to put one and fails outright rather
-                    // than landing on the other. Step down the ladder rather than straight to no
-                    // restriction: naming 2.4 GHz gives the unit somewhere to go, and clearing is
-                    // what happens once every rung has been offered.
-                    legacyChannelAttempt++
-                    AppLog.w(
-                        "WifiDirectManager: no group formed while an operating channel was requested " +
-                            "($reasonStr) - this unit cannot host a group owner on that band. Trying " +
-                            "the next channel it was offered."
-                    )
-                    markP2pRequest()
-                    WifiP2pChannelCompat.clearOperatingChannel(mgr, ch, handler) { _, _, detail ->
-                        legacyChannelRestrictionApplied = false
-                        AppLog.i("WifiDirectManager: operating channel restriction cleared ($detail).")
-                        createQuietGroup(0)
+                    reason == WifiP2pManager.BUSY && retryCount < MAX_NATIVE_STANDARD_CREATE_RETRIES -> {
+                        AppLog.w("WifiDirectManager: standard createGroup failed ($reasonStr), removing group and retrying standard in 2s...")
+                        removeGroupBeforeRetry(mgr, ch, "the standard create was refused and is being retried") {
+                            standardCreateGroup(mgr, ch, retryCount + 1, groupMode)
+                        }
                     }
-                } else {
-                    if (P2pCreateWedgePolicy.isRefusalHonest(reason, msSinceAcceptedCreate())) {
-                        reportGroupRefusal(reasonStr)
-                    } else {
+                    variant == P2pCreateWedgePolicy.Variant.NAMED_NO_BAND -> {
+                        namedFallbackRefused = true
                         AppLog.w(
-                            "WifiDirectManager: no group yet ($reasonStr), but this unit is still " +
-                                "finishing a create of ours rather than refusing to host one. Waiting for it."
+                            "WifiDirectManager: this unit refused a named group with no band " +
+                                "request ($reasonStr), so the platform's own profile is asked for instead."
                         )
+                        standardCreateGroup(mgr, ch, 0, groupMode)
                     }
-                    if (groupMode == NATIVE_GROUP_MODE_STANDARD_REMEMBERED) {
-                        // The shortcut is only worth keeping while it works. Forgetting it puts the
-                        // banded ladder back in front of the next bring-up.
-                        App.provide(context).settings.wifiDirectBandedRefusedOn = null
-                        AppLog.w("WifiDirectManager: the remembered no-band route failed too; forgetting it so the next bring-up asks for the band again.")
-                    }
-                    bandedRefusalPending = false
-                    isGroupCreatingOrCreated = false
-                    releaseNativeCreateWindow("the unit refused the group")
+                    else -> onFrameworkProfileRefused(mgr, ch, groupMode, reason, reasonStr)
                 }
             }
-        })
+        }
+    }
+
+    private fun onFrameworkProfileRefused(
+        mgr: WifiP2pManager,
+        ch: WifiP2pManager.Channel,
+        groupMode: String,
+        reason: Int,
+        reasonStr: String,
+    ) {
+        if (legacyChannelRestrictionApplied) {
+            // The restriction is a frequency list, so a unit whose P2P firmware cannot host a
+            // group owner on that band has nowhere legal to put one and fails outright rather
+            // than landing on the other. Step down the ladder rather than straight to no
+            // restriction: naming 2.4 GHz gives the unit somewhere to go, and clearing is
+            // what happens once every rung has been offered.
+            legacyChannelAttempt++
+            AppLog.w(
+                "WifiDirectManager: no group formed while an operating channel was requested " +
+                    "($reasonStr) - this unit cannot host a group owner on that band. Trying " +
+                    "the next channel it was offered."
+            )
+            markP2pRequest()
+            WifiP2pChannelCompat.clearOperatingChannel(mgr, ch, handler) { _, _, detail ->
+                legacyChannelRestrictionApplied = false
+                AppLog.i("WifiDirectManager: operating channel restriction cleared ($detail).")
+                createQuietGroup(0)
+            }
+        } else {
+            if (P2pCreateWedgePolicy.isRefusalHonest(reason, msSinceAcceptedCreate())) {
+                reportGroupRefusal(reasonStr)
+            } else {
+                AppLog.w(
+                    "WifiDirectManager: no group yet ($reasonStr), but this unit is still " +
+                        "finishing a create of ours rather than refusing to host one. Waiting for it."
+                )
+            }
+            if (groupMode == NATIVE_GROUP_MODE_STANDARD_REMEMBERED) {
+                // The shortcut is only worth keeping while it works. Forgetting it puts the
+                // banded ladder back in front of the next bring-up.
+                App.provide(context).settings.wifiDirectBandedRefusedOn = null
+                AppLog.w("WifiDirectManager: the remembered no-band route failed too; forgetting it so the next bring-up asks for the band again.")
+            }
+            bandedRefusalPending = false
+            isGroupCreatingOrCreated = false
+            releaseNativeCreateWindow("the unit refused the group")
+        }
     }
 
     private fun onStandardCreateSucceeded(

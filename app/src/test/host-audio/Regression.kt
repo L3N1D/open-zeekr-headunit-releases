@@ -7,6 +7,9 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 private fun field(o: Any, name: String): Any? = o.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(o)
+private fun focusField(audio: com.lenid.zoh.aap.AapAudio, name: String): Any? =
+    field(requireNotNull(field(audio, "focus")), name)
+
 private fun waitFor(message: String, condition: () -> Boolean) {
     val deadline = System.nanoTime() + 3_000_000_000L
     while (!condition()) { check(System.nanoTime() < deadline) { message }; Thread.sleep(2) }
@@ -380,7 +383,7 @@ private fun sessionRecoveryRegression(reconnect: Boolean) {
             handler.runAll()
         }
         check(manager.focus.isEmpty()) { "Retired mixer acquired the new session's focus without Start or DATA" }
-        check((field(newAudio, "playbackLease") as PlaybackFocusLease).snapshot().isEmpty())
+        check((focusField(newAudio, "playbackLease") as PlaybackFocusLease).snapshot().isEmpty())
         check(!decoder.playbackCallbacks.canRender())
     } finally {
         resumeRecovery.countDown(); decoder.stop(); newAudio?.releaseAllFocus()
@@ -405,7 +408,7 @@ private fun ownerIsolationRegression() {
         audio.noteSinkCodec(5, com.lenid.zoh.aap.protocol.proto.Media.MediaCodecType.MEDIA_CODEC_AUDIO_AAC_LC_VALUE)
         audio.precreateAudioTrack(5); handler.runAll()
         check(manager.focus.size == 1)
-        val lease = field(audio, "playbackLease") as PlaybackFocusLease
+        val lease = focusField(audio, "playbackLease") as PlaybackFocusLease
         check(lease.snapshot().keys == setOf(6))
         println("PASS retiring one registration keeps another channel's focus demand")
         val newOwner = decoder.getTrack(5)!!.playbackOwner
@@ -445,7 +448,7 @@ private fun fatalOwnerRegression() {
         android.os.Process.hook = null; unblock.countDown()
         waitFor("fatal owner closes its output") { dead.closed }
         handler.runAll()
-        check(manager.focus.isEmpty() && (field(audio, "playbackLease") as PlaybackFocusLease).snapshot().isEmpty())
+        check(manager.focus.isEmpty() && (focusField(audio, "playbackLease") as PlaybackFocusLease).snapshot().isEmpty())
     } finally {
         android.os.Process.hook = null; unblock.countDown()
         decoder.stop(); audio.releaseAllFocus(); handler.runAll(); handler.reset()
@@ -750,7 +753,7 @@ private fun retiredBeforeRegistrationRegression() {
         MediaCodec.startHook = null
         audio.preparePlayback(5); handler.runAll()
         repeat(10) { handler.delayed.poll()?.run(); handler.runAll() }
-        val lease = field(audio, "playbackLease") as PlaybackFocusLease
+        val lease = focusField(audio, "playbackLease") as PlaybackFocusLease
         check(manager.focus.isEmpty() && lease.snapshot().isEmpty()) { "retired initial owner acquired focus" }
         check((field(decoder, "audioTracks") as Map<*, *>).isEmpty()) { "dead initial candidate was published" }
         check(candidateMixer?.isRunning() == false)
@@ -997,9 +1000,9 @@ private fun handoffRetirementBeforePublicationRegression() {
         val main = Thread({ handler.runAll() }, "handoff-before-publication").also { it.start() }
         try {
             check(entered.await(2, TimeUnit.SECONDS))
-            check(field(audio, "playbackFocusRequest") == null && field(audio, "legacyPlaybackFocusListener") == null)
+            check(focusField(audio, "playbackFocusRequest") == null && focusField(audio, "legacyPlaybackFocusListener") == null)
             audio.noteSinkCodec(5, 2); audio.precreateAudioTrack(5)
-            check((field(audio, "playbackLease") as PlaybackFocusLease).snapshot().isEmpty())
+            check((focusField(audio, "playbackLease") as PlaybackFocusLease).snapshot().isEmpty())
             resume.countDown(); main.join(3000); check(!main.isAlive)
             handler.runAll(); check(manager.focus.isEmpty()) { "retired handoff stranded newly published focus" }
             SystemClock.hook = null
@@ -1033,7 +1036,7 @@ private fun drainedProtocolReleaseRegression() {
             val requests = manager.requestThreads.size
             audio.postProtocolFocusChange(3, 4, AudioManager.OnAudioFocusChangeListener {}); handler.runAll()
             check(manager.requestThreads.size == requests && manager.focus.isEmpty())
-            check((field(audio, "playbackLease") as PlaybackFocusLease).snapshot().isEmpty())
+            check((focusField(audio, "playbackLease") as PlaybackFocusLease).snapshot().isEmpty())
             audio.preparePlayback(5); handler.runAll()
             check(manager.focus.size == 1) { "drained protocol release prevented fresh Start focus" }
         } finally { audio.releaseAllFocus(); handler.runAll(); decoder.stop(); handler.reset() }
@@ -1063,7 +1066,7 @@ private fun protocolFocusHandoffClosureRegression() {
             val track = decoder.getTrack(5)!!
             manager.onRequest = null; resume.countDown(); main.join(3000); check(!main.isAlive)
             handler.runAll()
-            check(manager.focus.size == 1 && manager.focus.single() === field(fresh, "playbackFocusListener"))
+            check(manager.focus.size == 1 && manager.focus.single() === focusField(fresh, "playbackFocusListener"))
             old.releaseAllFocus(); handler.runAll()
             check(manager.focus.size == 1 && decoder.getTrack(5) === track)
         } finally {
@@ -1090,7 +1093,7 @@ private fun protocolPlaybackFocusRegression() {
                 audio.noteSinkCodec(5, 1); audio.precreateAudioTrack(5); audio.preparePlayback(5)
                 handler.runAll()
                 val track = decoder.getTrack(5)!!
-                val playbackClient = field(audio, "playbackFocusListener")!!
+                val playbackClient = focusField(audio, "playbackFocusListener")!!
                 track.write(pcm(240), 0, 960); track.pauseForIdle()
                 if (audio.shouldHonourProtocolFocusRequest(false)) {
                     audio.postProtocolFocusChange(3, type, AudioManager.OnAudioFocusChangeListener {})
@@ -1179,7 +1182,7 @@ private fun protocolFocusIdentityRegression() {
         val sharedCallback = AudioManager.OnAudioFocusChangeListener {}
         old.postProtocolFocusChange(3, 2, sharedCallback); handler.runAll()
         val oldClient = manager.focus.single() as AudioManager.OnAudioFocusChangeListener
-        val oldRequest = field(old, "audioFocusRequest") as android.media.AudioFocusRequest?
+        val oldRequest = focusField(old, "audioFocusRequest") as android.media.AudioFocusRequest?
         val fresh = com.lenid.zoh.aap.AapAudio(decoder, manager,
             com.lenid.zoh.utils.Settings())
         try {

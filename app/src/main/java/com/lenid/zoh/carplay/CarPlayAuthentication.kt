@@ -8,13 +8,20 @@ import java.io.InputStream
 import java.util.zip.ZipInputStream
 
 internal object CarPlayAuthentication {
-    fun present(context: Context): Boolean {
+    @Synchronized fun present(context: Context): Boolean {
         val dir = File(context.noBackupFilesDir, "offline-mfi")
-        return File(dir, "identity.pk8").isFile && File(dir, "certificate.p7b").isFile
+        return hasPair(dir)
     }
-    /** Explicit user-selected input only. No credentials are included in source or APK assets. */
+
+    private fun hasPair(dir: File) =
+        File(dir, "identity.pk8").isFile && File(dir, "certificate.p7b").isFile
+
     @Synchronized fun import(context: Context, uri: Uri) {
         val pair = context.contentResolver.openInputStream(uri)?.use(::readPair) ?: error("No input")
+        try { savePair(context, pair) } finally { pair.values.forEach { it.fill(0) } }
+    }
+
+    private fun savePair(context: Context, pair: Map<String, ByteArray>) {
         val staging = File(context.noBackupFilesDir, "carplay-auth-import").apply { deleteRecursively(); mkdirs() }
         val destination = File(context.noBackupFilesDir, "offline-mfi")
         val previous = File(context.noBackupFilesDir, "carplay-auth-previous")
@@ -29,7 +36,6 @@ internal object CarPlayAuthentication {
             }
             previous.deleteRecursively()
         } finally {
-            pair.values.forEach { it.fill(0) }
             staging.deleteRecursively()
         }
     }

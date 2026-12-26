@@ -3,7 +3,11 @@
 No Android device or radios; framework services are doubles. Raw reports are never inputs.
 """
 from pathlib import Path
-import os, re, subprocess
+import os, re, subprocess, sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from host_tools.kotlin_toolchain import kotlin_toolchain
+
 ROOT = Path(__file__).resolve().parents[4]
 OUT = ROOT / 'build/host-bugsink'
 OUT.mkdir(parents=True, exist_ok=True)
@@ -161,12 +165,7 @@ object Utils {fun bytesToInt(b:ByteArray,o:Int,short:Boolean):Int {
  var n=0; repeat(if(short) 2 else 4){n=(n shl 8) or (b[o+it].toInt() and 255)}; return n
 }}
 ''')
-cache=Path(os.environ.get('GRADLE_USER_HOME',str(Path.home()/'.gradle')))/'caches/modules-2/files-2.1'
-def jar(group,name,version='*'):
-    return next(p for p in (cache/group/name).glob(version+'/*/*.jar') if p.name==name+'-'+p.parent.parent.name+'.jar')
-kotlin=re.search(r'kotlin-gradle-plugin:([0-9.]+)',(ROOT/'build.gradle.kts').read_text())[1]
-runtime=[jar('org.jetbrains.kotlin','kotlin-stdlib',kotlin),jar('org.jetbrains.kotlinx','kotlinx-coroutines-core-jvm','1.8.0'),jar('org.jetbrains','annotations','13.0')]
-compiler=runtime+[jar('org.jetbrains.kotlin','kotlin-compiler-embeddable',kotlin),jar('org.jetbrains.kotlin','kotlin-reflect','1.6.10'),jar('org.jetbrains.kotlin','kotlin-script-runtime',kotlin)]
+compiler, runtime, _ = kotlin_toolchain(ROOT)
 cp=os.pathsep.join(map(str,runtime))
 subprocess.run(['java','-cp',os.pathsep.join(map(str,compiler)),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-nowarn','-classpath',cp,'-d',str(OUT/'probe.jar'),*map(str,OUT.glob('*.kt')),str(Path(__file__).with_name('Regression.kt')),str(Path(__file__).with_name('BodyReadRegression.kt'))],check=True,timeout=180)
 subprocess.run(['java','-cp',str(OUT/'probe.jar')+os.pathsep+cp,'probe.RegressionKt'],check=True,timeout=35,cwd=ROOT)

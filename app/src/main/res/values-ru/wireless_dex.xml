@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dex_title">Samsung DeX</string>
+    <string name="dex_intro">Подключите Galaxy по Wi-Fi, чтобы вывести его рабочий стол на этот экран. Магнитола должна быть видна телефону как дисплей Miracast.</string>
+    <string name="dex_start">Включить приём</string>
+    <string name="dex_stop">Остановить приём</string>
+    <string name="dex_android">Для приёма DeX нужен Android 11 или новее.</string>
+    <string name="dex_no_p2p">На этом устройстве недоступен Wi-Fi Direct.</string>
+    <string name="dex_permission">Разрешите доступ к устройствам поблизости или к местоположению для поиска телефона.</string>
+    <string name="dex_location">Включите геолокацию в настройках Android, чтобы работал поиск Wi-Fi Direct.</string>
+    <string name="dex_busy">Уже подключается или работает другая проекция. Завершите её, чтобы запустить DeX.</string>
+    <string name="dex_wifi">Wi-Fi Direct выключен. Проверьте Wi-Fi на магнитоле.</string>
+    <string name="dex_no_sink">Android не сообщает об активном приёмнике Miracast. Если у магнитолы есть режим беспроводного дисплея, включите его и повторите попытку.</string>
+    <string name="dex_phone">На Galaxy откройте DeX, выберите экран магнитолы и подтвердите подключение.</string>
+    <string name="dex_group">Ожидание соединения Wi-Fi Direct…</string>
+    <string name="dex_address">Ожидание адреса телефона в сети Wi-Fi Direct…</string>
+    <string name="dex_ambiguous">В группе Wi-Fi Direct несколько источников изображения. Оставьте подключённым только нужный Galaxy.</string>
+    <string name="dex_client_address">Android не передал адрес телефона в этой группе Wi-Fi Direct. Повторите подключение из DeX на телефоне.</string>
+    <string name="dex_channel">Связь с Wi-Fi Direct потеряна. Включите приём ещё раз.</string>
+    <string name="dex_discovery_failed">Поиск Wi-Fi Direct завершился ошибкой. Проверьте Wi-Fi и повторите попытку.</string>
+    <string name="dex_connecting">Подключение к Galaxy…</string>
+    <string name="dex_negotiating">Связь с телефоном установлена. Ожидание первого кадра…</string>
+    <string name="dex_closed">Телефон завершил трансляцию.</string>
+    <string name="dex_error">Не удалось принять трансляцию. Повторите подключение из DeX на Galaxy.</string>
+    <string name="dex_protected">Телефон требует защищённого воспроизведения для этого сеанса.</string>
+    <string name="dex_playing">Идёт трансляция рабочего стола Galaxy.</string>
+    <string name="dex_resume">Показать рабочий стол</string>
+</resources>

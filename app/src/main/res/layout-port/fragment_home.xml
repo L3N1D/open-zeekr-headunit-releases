@@ -88,6 +88,19 @@
         </LinearLayout>
 
         <LinearLayout
+            android:id="@+id/dex_button"
+            style="@style/HomeTile"
+            android:layout_width="0dp"
+            android:layout_weight="1">
+            <ImageView
+                style="@style/HomeTileIcon"
+                app:srcCompat="@drawable/ic_wireless_display" />
+            <com.lenid.zoh.view.WordFitTextView
+                style="@style/HomeTileLabel.Wrap"
+                android:text="@string/dex_title" />
+        </LinearLayout>
+
+        <LinearLayout
             android:id="@+id/settings_button"
             style="@style/HomeTile"
             android:layout_width="0dp"

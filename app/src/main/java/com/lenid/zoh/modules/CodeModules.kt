@@ -6,9 +6,7 @@ import android.content.Context
 import android.util.Base64
 import com.lenid.zoh.BuildConfig
 import com.lenid.zoh.utils.ModuleProfile
-import com.lenid.zoh.utils.ModuleUpdates
 import org.json.JSONObject
-import java.security.MessageDigest
 
 internal enum class CodeModule(val profile: ModuleProfile, val arity: Int, val results: IntRange, val builtinRevision: Int) {
     AA(ModuleProfile.AA, 2, 1..3, BuildConfig.MODULE_REV_ANDROID_AUTO),
@@ -77,8 +75,7 @@ internal object CodeModules {
 
     private fun validate(item: JSONObject, bytes: ByteArray, module: CodeModule, abi: Int): Active {
         require(bytes.size <= 4096)
-        val digest = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
-        require(digest == item.getString("sha256"))
+        ModuleUpdateSource.verifyPackage(item, bytes)
         return Active(item.getInt("revision"), decode(module, bytes, abi))
     }
 
@@ -88,15 +85,21 @@ internal object CodeModules {
         return PolicyProgram.decode(bytes, signatures)
     }
 
-    fun initialize(context: Context, key: ByteArray = ModuleUpdates.key(context)) {
+    private fun readStoredModule(serialized: String?, module: CodeModule, key: ByteArray): Active? {
+        if (serialized == null) return null
+        return runCatching {
+            val bundle = JSONObject(serialized)
+            val catalog = ModuleUpdateSource.verifiedCatalog(key, bundle.getJSONObject("envelope"))
+            val bytes = Base64.decode(bundle.getString("wasm"), Base64.DEFAULT)
+            validate(entry(catalog, module), bytes, module, catalog.getInt("abi"))
+        }.getOrNull()
+    }
+
+    fun initialize(context: Context, key: ByteArray = ModuleUpdateSource.publicKey(context)) {
         active = CodeModule.values().mapNotNull { module ->
             val id = module.profile.id
             val stored = prefs(context).getString(id, null)
-            val update = stored?.let { runCatching {
-                val bundle = JSONObject(it)
-                val catalog = ModuleUpdates.verify(key, bundle.getJSONObject("envelope"))
-                validate(entry(catalog, module), Base64.decode(bundle.getString("wasm"), Base64.DEFAULT), module, catalog.getInt("abi"))
-            }.getOrNull() }
+            val update = readStoredModule(stored, module, key)
             val selected = update?.takeIf { it.revision >= module.builtinRevision } ?: runCatching {
                 val bytes = context.assets.open("code-modules/$id/${module.builtinRevision}.wasm").use { it.readBytes() }
                 Active(module.builtinRevision, decode(module, bytes, 5))
@@ -115,9 +118,9 @@ internal object CodeModules {
     fun revisions(): Map<String, Int> = active.mapKeys { it.key.profile.id }.mapValues { it.value.revision }
 
     /** Called under the same single-writer lock as profile refresh. Separate signed feed and versions. */
-    fun refresh(context: Context, key: ByteArray = ModuleUpdates.key(context), load: (String) -> ByteArray): Boolean {
+    fun refresh(context: Context, key: ByteArray = ModuleUpdateSource.publicKey(context), load: (String) -> ByteArray): Boolean {
         val envelope = JSONObject(String(load("code-modules/stable-v5.json"), Charsets.UTF_8))
-        val catalog = ModuleUpdates.verify(key, envelope)
+        val catalog = ModuleUpdateSource.verifiedCatalog(key, envelope)
         require(catalog.getInt("abi") == 5)
         val storage = prefs(context)
         val verified = staged.toMutableMap()
@@ -127,13 +130,8 @@ internal object CodeModules {
                 val id = module.profile.id
                 val item = entry(catalog, module)
                 val revision = item.getInt("revision")
-                val cached = storage.getString(id, null)?.let {
-                    runCatching {
-                        val saved = JSONObject(it)
-                        val signed = ModuleUpdates.verify(key, saved.getJSONObject("envelope"))
-                        validate(entry(signed, module), Base64.decode(saved.getString("wasm"), Base64.DEFAULT), module, signed.getInt("abi")).revision
-                    }.getOrNull()
-                } ?: module.builtinRevision
+                val cached = readStoredModule(storage.getString(id, null), module, key)?.revision
+                    ?: module.builtinRevision
                 verified[module] = cached
                 if (revision <= maxOf(cached, active[module]?.revision ?: module.builtinRevision)) continue
                 val bytes = load("code-modules/packages/$id/$revision.wasm")

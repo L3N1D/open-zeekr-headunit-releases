@@ -218,6 +218,8 @@ class Iap2UsbMuxHost private constructor(
             }
         } catch (error: IphoneUsbException) {
             fail(error)
+        } catch (error: java.io.IOException) {
+            fail(IphoneUsbException.DeviceUnavailable("USBMUX transport read failed", error))
         } catch (error: RuntimeException) {
             fail(IphoneUsbException.DeviceUnavailable("USBMUX reader failed", error))
         }

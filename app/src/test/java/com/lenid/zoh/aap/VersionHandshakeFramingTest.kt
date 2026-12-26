@@ -41,7 +41,7 @@ class VersionHandshakeFramingTest {
                 }
             }
             val ssl = mock(AapSsl::class.java)
-            run(transport(ssl), connection)
+            run(handshakeTransport(ssl), connection)
             verify(ssl).performHandshake(connection)
             verify(connection, times(1)).sendBlocking(any(), anyInt(), anyInt())
             assertEquals(stale.size + response.size, position)
@@ -69,7 +69,7 @@ class VersionHandshakeFramingTest {
                     }
                 }
                 val ssl = mock(AapSsl::class.java)
-                run(transport(ssl), connection)
+                run(handshakeTransport(ssl), connection)
                 verify(ssl).performHandshake(connection)
                 verify(connection, times(1)).sendBlocking(any(), anyInt(), anyInt())
                 assertEquals(stale.size + response.size, position)
@@ -104,15 +104,9 @@ class VersionHandshakeFramingTest {
             }
         }
         val ssl = mock(AapSsl::class.java)
-        run(transport(ssl), connection)
+        run(handshakeTransport(ssl), connection)
         verify(ssl).performHandshake(connection)
         Unit
-    }
-
-    private fun transport(ssl: AapSsl): AapTransport {
-        val transport = mock(AapTransport::class.java, CALLS_REAL_METHODS)
-        AapTransport::class.java.getDeclaredField("ssl").apply { isAccessible = true }.set(transport, ssl)
-        return transport
     }
 
     private fun run(transport: AapTransport, connection: ProjectionConnection) {
@@ -148,7 +142,7 @@ class VersionHandshakeFramingTest {
                 }
             }
             val ssl = mock(AapSsl::class.java)
-            val transport = transport(ssl)
+            val transport = handshakeTransport(ssl)
             run(transport, connection)
             verify(ssl).performHandshake(connection)
             assertEquals(response.size, position)
@@ -179,7 +173,7 @@ class VersionHandshakeFramingTest {
                     }
                 }
                 val ssl = mock(AapSsl::class.java)
-                val transport = transport(ssl)
+                val transport = handshakeTransport(ssl)
                 run(transport, connection)
                 verify(ssl).performHandshake(connection)
                 assertEquals(status, transport.negotiatedVersion!!.status)
@@ -208,7 +202,7 @@ class VersionHandshakeFramingTest {
                 count
             }
             val ssl = mock(AapSsl::class.java)
-            val transport = transport(ssl)
+            val transport = handshakeTransport(ssl)
             run(transport, connection)
             verifyNoInteractions(ssl)
             assertNull(transport.negotiatedVersion)
@@ -223,7 +217,7 @@ class VersionHandshakeFramingTest {
         `when`(connection.isConnected).thenReturn(true)
         `when`(connection.sendBlocking(any(), anyInt(), anyInt())).thenReturn(5)
         val ssl = mock(AapSsl::class.java)
-        val transport = transport(ssl)
+        val transport = handshakeTransport(ssl)
         run(transport, connection)
         assertEquals(AapTransport.HandshakeFailure.TRANSPORT_ERROR, transport.lastHandshakeFailure)
         verify(connection, times(1)).sendBlocking(any(), anyInt(), anyInt())
@@ -259,7 +253,7 @@ class VersionHandshakeFramingTest {
         }
         try {
             val ssl = mock(AapSsl::class.java)
-            run(transport(ssl), connection)
+            run(handshakeTransport(ssl), connection)
             verify(ssl).performHandshake(connection)
             assertEquals(stale.size + response.size, position)
             assertTrue(lines.any { line -> line.contains("the phone selected 1.7 (we asked for 1.7)") })
@@ -276,7 +270,7 @@ class VersionHandshakeFramingTest {
             // In particular, #1128 logs libusb's count while still returning a negative timeout.
             `when`(connection.sendBlocking(any(), anyInt(), anyInt())).thenReturn(result, 10)
             val ssl = mock(AapSsl::class.java)
-            val transport = transport(ssl)
+            val transport = handshakeTransport(ssl)
             run(transport, connection)
             verify(connection, times(1)).sendBlocking(any(), anyInt(), anyInt())
             verifyNoInteractions(ssl)
@@ -304,7 +298,7 @@ class VersionHandshakeFramingTest {
                     }
                 }
                 val ssl = mock(AapSsl::class.java)
-                val transport = transport(ssl)
+                val transport = handshakeTransport(ssl)
                 run(transport, connection)
                 if (packetSize >= 10 && result < 0) {
                     assertEquals(2, sends)
@@ -333,7 +327,7 @@ class VersionHandshakeFramingTest {
                 -7
             }
             val ssl = mock(AapSsl::class.java)
-            val transport = transport(ssl)
+            val transport = handshakeTransport(ssl)
             run(transport, connection)
             verify(connection, times(if (mode == "attempts") 3 else 1)).sendBlocking(any(), anyInt(), anyInt())
             verifyNoInteractions(ssl)
@@ -387,7 +381,7 @@ class VersionHandshakeFramingTest {
                 assertTrue(AapSslContext(context).performHandshake(connection))
                 false // Stop the fixture before AuthComplete; the real TLS reader was exercised.
             }
-            run(transport(ssl), connection)
+            run(handshakeTransport(ssl), connection)
             assertTrue(finished)
             assertEquals(2, sends)
             assertEquals(stream.size - 1, position)

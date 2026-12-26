@@ -158,6 +158,17 @@
         </LinearLayout>
 
                 <LinearLayout
+                    android:id="@+id/dex_button"
+                    style="@style/HomeTile.Grid">
+                    <ImageView
+                        style="@style/HomeTileIcon.Grid"
+                        app:srcCompat="@drawable/ic_wireless_display" />
+                    <com.lenid.zoh.view.WordFitTextView
+                        style="@style/HomeTileLabel.Grid"
+                        android:text="@string/dex_title" />
+                </LinearLayout>
+
+                <LinearLayout
                     android:id="@+id/dongle_button"
                     style="@style/HomeTile.Grid">
                     <ImageView

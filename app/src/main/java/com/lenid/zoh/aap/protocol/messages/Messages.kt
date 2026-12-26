@@ -9,6 +9,9 @@ object Messages {
     val versionRequest: ByteArray
         get() = createRawMessage(0, 3, 1, VERSION_REQUEST, VERSION_REQUEST.size)
 
+    fun versionRequest(major: Int, minor: Int): ByteArray =
+        createRawMessage(0, 3, 1, byteArrayOf((major shr 8).toByte(), major.toByte(), (minor shr 8).toByte(), minor.toByte()))
+
     // byte ac_buf [] = {0, 3, 0, 4, 0, 4, 8, 0};
     val statusOk: ByteArray
         get() = createRawMessage(0, 3, 4, byteArrayOf(8, 0), 2)

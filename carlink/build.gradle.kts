@@ -8,6 +8,7 @@ plugins {
 android {
     compileSdk = 36
     namespace = "com.lenid.carlink"
+    sourceSets.getByName("main").java.srcDir(rootProject.file("autokit-protocol/src/main/kotlin"))
 
     defaultConfig {
         applicationId = "com.lenid.carlink"

@@ -6,7 +6,6 @@ import android.os.SystemClock
 import com.lenid.zoh.connection.projection.ProjectionConnection
 import org.junit.Assert.*
 import org.junit.Test
-import org.mockito.Mockito.CALLS_REAL_METHODS
 import org.mockito.Mockito.mockStatic
 import org.mockito.kotlin.*
 
@@ -18,13 +17,12 @@ class ApplicationSendReadinessTest {
     @Test fun `application admission follows the complete AuthComplete write`() {
         mockStatic(SystemClock::class.java).use {
             for (statusResult in listOf(-1, 0, Messages.statusOk.size - 1, Messages.statusOk.size)) {
-                val transport = mock<AapTransport>(defaultAnswer = CALLS_REAL_METHODS)
                 val ssl = mock<AapSsl>()
+                val transport = handshakeTransport(ssl)
                 val connection = mock<ProjectionConnection>()
                 val handler = mock<Handler>()
                 val writes = mutableListOf<ByteArray>()
                 val writer = AapTlsWriter(ssl) { bytes, length -> writes.add(bytes.copyOf(length)); length }
-                field(transport, "ssl", ssl)
                 field(transport, "tlsWriter", writer)
                 field(transport, "sendHandler", handler)
                 whenever(connection.isSingleMessage).thenReturn(true)

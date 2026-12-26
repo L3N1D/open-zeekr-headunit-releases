@@ -11,13 +11,28 @@ object Ntb16Codec {
     const val NTH16_SIG = 0x484d434e
     const val NDP16_SIG = 0x304d434e
 
-    private const val NTH_LENGTH = 12
+    internal const val NTH_LENGTH = 12
     private const val NDP_LENGTH = 16
-    private const val DATAGRAM_INDEX = 28
+    internal const val MIN_BLOCK_LENGTH = NTH_LENGTH + NDP_LENGTH
+    private const val DATAGRAM_INDEX = MIN_BLOCK_LENGTH
     private const val USB_PACKET_SIZE = 512
 
     // Same bound as the bridge's frame queue, which fails the session past it.
     private const val MAX_ENTRIES_PER_BLOCK = 256
+
+    internal fun hasSignature(source: ByteArray, offset: Int): Boolean = readU32(source, offset) == NTH16_SIG
+
+    internal fun blockLength(source: ByteArray, offset: Int): Int = readU16(source, offset + 8)
+
+    /** Stricter than the normal path, so payload bytes are unlikely to pass as a header. */
+    internal fun plausibleHeaderAt(source: ByteArray, offset: Int): Boolean {
+        if (!hasSignature(source, offset)) return false
+        val headerLength = readU16(source, offset + 4)
+        val blockLength = blockLength(source, offset)
+        val ndpIndex = readU16(source, offset + 10)
+        return headerLength == NTH_LENGTH && blockLength >= MIN_BLOCK_LENGTH &&
+            ndpIndex >= NTH_LENGTH && ndpIndex % 4 == 0 && ndpIndex + 8 <= blockLength
+    }
 
     /** Wraps one Ethernet frame in one NTB16 block, padding an exact 512-byte boundary. */
     fun build(frame: ByteArray, sequence: Int): ByteArray {
@@ -62,7 +77,7 @@ object Ntb16Codec {
             "NTB16 range is outside the source buffer"
         }
         val end = offset + length
-        if (length < NTH_LENGTH || readU32(block, offset) != NTH16_SIG) return emptyList()
+        if (length < NTH_LENGTH || !hasSignature(block, offset)) return emptyList()
 
         val datagrams = ArrayList<ByteArray>(1)
         var ndpOffset = offset + readU16(block, offset + 10)

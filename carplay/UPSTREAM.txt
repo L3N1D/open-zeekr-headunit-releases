@@ -11,3 +11,5 @@ CarPlay Ultra, trace gating and Bluetooth selection adaptations from Tarmac
 https://github.com/Altair571/tarmac commit 49e4b6ecb96ee3cc5b781b86b01001eff32cd852
 Based on LIVI by Lasse Heitgres (https://github.com/f-io/LIVI)
 See docs/licenses/LIVI-NOTICE.txt. Ultra defaults off; no Zeekr vehicle adapters.
+
+Wired iAP2 availability reply handling: DiPlay, Iap2WiredControlClient.kt (GPL-3.0).
