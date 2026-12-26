@@ -8,7 +8,10 @@ import java.io.InputStream
 import java.util.zip.ZipInputStream
 
 internal object CarPlayAuthentication {
-    @Synchronized fun present(context: Context): Boolean {
+    fun source(context: Context): CarPlayMfiSource? =
+        CarPlayMfiSource.select(com.lenid.zoh.BuildConfig.MFI_BUS) { present(context) }
+
+    @Synchronized private fun present(context: Context): Boolean {
         val dir = File(context.noBackupFilesDir, "offline-mfi")
         return hasPair(dir)
     }

@@ -1032,7 +1032,15 @@ class CarPlayController(
             try {
                 val transport = LinuxI2cTransport.open(config.linuxI2cPath!!)
                 try {
-                    mfiSession = MfiSession(MfiRuntime.scan(transport), transport)
+                    val chip = MfiRuntime.scan(transport)
+                    // Discovery can finish after the user has left the projection screen.
+                    synchronized(wirelessResourceLock) {
+                        if (closed) {
+                            transport.close()
+                            return@execute
+                        }
+                        mfiSession = MfiSession(chip, transport)
+                    }
                     debugLog("mfi Linux I2C coprocessor ready path=${config.linuxI2cPath}")
                     onStatus(CarPlayStatus.MfiReady)
                     startPhone()

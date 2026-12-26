@@ -5,7 +5,8 @@
     <string name="carplay_usb">iPhone по USB</string>
     <string name="carplay_wireless">iPhone по Wi-Fi</string>
     <string name="carplay_stop">Отключить</string>
-    <string name="carplay_auth_missing">Аутентификация CarPlay не настроена. Перед подключением импортируйте ZIP с вашими identity.pk8 и certificate.p7b.</string>
+    <string name="carplay_auth_missing">Для прямого CarPlay нужен доступный чип MFi или настроенная аутентификация аксессуара.</string>
+    <string name="carplay_mfi_unavailable">Чип MFi недоступен. Проверьте конфигурацию магнитолы и доступ приложения к чипу.</string>
     <string name="carplay_auth_invalid">Архив аутентификации некорректен или сертификат не соответствует ключу.</string>
     <string name="carplay_import_auth">Импорт аутентификации</string>
     <string name="carplay_importing">Проверка аутентификации…</string>

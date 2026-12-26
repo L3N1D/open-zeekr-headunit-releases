@@ -48,3 +48,10 @@ Tarmac adaptations (2026-11-12):
   See UPSTREAM.txt and docs/licenses/LIVI-NOTICE.txt.
 - This is protocol integration, not verified Zeekr climate/radio/Ultra support.
   Real iPhone/TBox handshake, picture, sound and live resizing remain hardware tests.
+
+Hardware authentication (wired and wireless):
+An OEM build may set the Gradle property zeekrMfiBus to the decimal number of
+a dedicated MFi I2C bus confirmed by the board manufacturer. Leave it unset
+on unknown hardware. No other bus is opened. Android must already allow the
+app to use the node. Hardware builds do not fall back to files on failure.
+Without this property the existing local authentication flow remains active.

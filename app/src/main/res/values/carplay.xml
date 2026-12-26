@@ -5,7 +5,8 @@
     <string name="carplay_usb">iPhone via USB</string>
     <string name="carplay_wireless">iPhone via Wi-Fi</string>
     <string name="carplay_stop">Disconnect</string>
-    <string name="carplay_auth_missing">CarPlay authentication is not configured. Import a ZIP containing your identity.pk8 and certificate.p7b before connecting.</string>
+    <string name="carplay_auth_missing">Direct CarPlay requires an accessible MFi chip or configured accessory authentication.</string>
+    <string name="carplay_mfi_unavailable">MFi chip unavailable. Check the head unit configuration and app access to the chip.</string>
     <string name="carplay_auth_invalid">The authentication archive is invalid or the certificate does not match the key.</string>
     <string name="carplay_import_auth">Import authentication</string>
     <string name="carplay_importing">Checking authentication…</string>

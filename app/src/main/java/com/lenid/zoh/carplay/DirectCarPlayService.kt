@@ -124,7 +124,8 @@ class DirectCarPlayService : Service() {
             mutableStatus.value = getString(R.string.carplay_disconnect_aa); return
         }
         val identityDir = File(noBackupFilesDir, LocalMfiAuthenticationClient.DIRECTORY)
-        if (!CarPlayAuthentication.present(this)) {
+        val auth = CarPlayAuthentication.source(this)
+        if (auth == null) {
             mutableStatus.value = getString(R.string.carplay_auth_missing); return
         }
         lease = ConnectionArbiter.reserveExternal { App.provide(this).commManager.isBusy }
@@ -142,7 +143,22 @@ class DirectCarPlayService : Service() {
         areas = (listOf(canvas) + knownWindows.map { it.fitIn(canvas) }).distinct()
         scope.launch {
             try {
-                withContext(Dispatchers.IO) { LocalMfiAuthenticationClient.load(identityDir) }
+                val authError = withContext(Dispatchers.IO) {
+                    if (auth.target == MfiTarget.LOCAL) {
+                        try {
+                            LocalMfiAuthenticationClient.load(identityDir)
+                            null
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            R.string.carplay_auth_invalid
+                        }
+                    } else if (!auth.accessible()) R.string.carplay_mfi_unavailable else null
+                }
+                if (authError != null) {
+                    if (attempt == generation) finishSession(getString(authError))
+                    return@launch
+                }
                 if (attempt != generation || !starting || App.provide(this@DirectCarPlayService).commManager.isBusy) {
                     if (attempt == generation) stopSession()
                     return@launch
@@ -178,13 +194,15 @@ class DirectCarPlayService : Service() {
                     File(noBackupFilesDir, "carplay-usb-bridge.port").takeIf { it.isFile }
                         ?.readText()?.trim()?.toIntOrNull()?.takeIf { it in 1024..65535 }
                 } else null
-                val runtime = CarPlayRuntimeConfig(labUsbBridgePort = labPort, mfiTarget = MfiTarget.LOCAL,
+                val runtime = CarPlayRuntimeConfig(labUsbBridgePort = labPort, mfiTarget = auth.target,
+                    linuxI2cPath = auth.path,
                     wirelessBluetoothDeviceAddress = selectedBluetoothAddress,
                     firstTcpTimeoutMillis = com.lenid.zoh.utils.ModuleProfile.CARPLAY.value.toLong(),
                     identification = Iap2IdentificationConfig("Open Zeekr Headunit", "Zeekr", "Open Headunit",
                         identity.pairingId, "1.0", "1.0", 3, externalAccessoryProtocol = "com.lenid.zoh.carplay"),
                     label = "Open Zeekr Headunit", hostName = "open-zeekr-carplay",
                     transport = if (wireless) CarPlayTransport.WIRELESS else CarPlayTransport.WIRED)
+                var checkingChip = false
                 controller = CarPlayController(this@DirectCarPlayService, runtime, config, identity, store.pairings(),
                     object : AirPlaySessionListener {
                         override val wantsTrace = trace
@@ -213,9 +231,18 @@ class DirectCarPlayService : Service() {
                         override fun onHostUiRequested(session: AirPlaySession) {
                             // Do not open a fullscreen activity from an iPhone Home event.
                         }
-                    }, CarPlayMediaEngine(renderer, microphoneEnabled = true), reportStatus = { state ->
+                    }, CarPlayMediaEngine(renderer, microphoneEnabled = true), reportStatus = status@{ state ->
                         if (attempt == generation) {
                             CarPlayDiagnostics.record(state)
+                            if (auth.target == MfiTarget.I2C) {
+                                if (state == CarPlayStatus.DiscoveringMfi) checkingChip = true
+                                if (state == CarPlayStatus.MfiReady) checkingChip = false
+                                if (state == CarPlayStatus.WaitingForMfi ||
+                                    (checkingChip && state is CarPlayStatus.Failed)) {
+                                    finishSession(getString(R.string.carplay_mfi_unavailable))
+                                    return@status
+                                }
+                            }
                             val message = getString(if (session != null && state !is CarPlayStatus.Failed)
                                 R.string.carplay_connected else CarPlayDiagnostics.message(state))
                             if (!wireless && session == null && state is CarPlayStatus.Failed) {

@@ -8,3 +8,7 @@
 -keep class com.shilapi.xcertplay.transport.IphoneUsbGrantTool {
     public static void main(java.lang.String[]);
 }
+
+# JNI resolves these by fully qualified name, including the exception constructor.
+-keep class com.shilapi.xcertplay.transport.LinuxI2cNative { *; }
+-keep class com.shilapi.xcertplay.transport.LinuxI2cNativeException { *; }

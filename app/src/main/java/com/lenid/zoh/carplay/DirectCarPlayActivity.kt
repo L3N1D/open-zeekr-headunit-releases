@@ -114,7 +114,7 @@ class DirectCarPlayActivity : BaseActivity(), TextureView.SurfaceTextureListener
         val wireless = launchRequest.takeIfBound(owner != null) ?: return
         if (owner == null || owner.running) return
         if (App.provide(this).commManager.isBusy) { connectionView.setStatus(R.string.carplay_disconnect_aa); return }
-        if (!CarPlayAuthentication.present(this)) { connectionView.setStatus(R.string.carplay_auth_missing); return }
+        if (CarPlayAuthentication.source(this) == null) { connectionView.setStatus(R.string.carplay_auth_missing); return }
         val needed = mutableListOf(Manifest.permission.RECORD_AUDIO)
         if (wireless) {
             if (Build.VERSION.SDK_INT >= 31) needed += listOf(Manifest.permission.BLUETOOTH_CONNECT,
